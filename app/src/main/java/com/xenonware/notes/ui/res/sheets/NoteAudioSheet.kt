@@ -10,8 +10,6 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -57,11 +55,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme.colorScheme
@@ -83,7 +81,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -93,9 +90,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import com.xenon.mylibrary.res.MenuItem
@@ -103,6 +102,7 @@ import com.xenon.mylibrary.res.TopContentBar
 import com.xenon.mylibrary.res.XenonDialog
 import com.xenon.mylibrary.res.XenonDropDown
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
+import com.xenonware.notes.service.WhisperDownloadService
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.res.TranscriptDisplay
 import com.xenonware.notes.ui.res.WaveformDisplay
@@ -118,7 +118,6 @@ import com.xenonware.notes.ui.theme.notePurpleLight
 import com.xenonware.notes.ui.theme.noteRedLight
 import com.xenonware.notes.ui.theme.noteTurquoiseLight
 import com.xenonware.notes.ui.theme.noteYellowLight
-import com.xenonware.notes.service.WhisperDownloadService
 import com.xenonware.notes.util.audio.AudioRecorderManager
 import com.xenonware.notes.util.audio.GlobalAudioPlayer
 import com.xenonware.notes.util.audio.RecordingState
@@ -136,9 +135,8 @@ import com.xenonware.notes.viewmodel.classes.Label
 import com.xenonware.notes.viewmodel.classes.NoteType
 import com.xenonware.notes.viewmodel.classes.NotesItems
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -151,9 +149,6 @@ private const val TAG = "NoteAudioSheet"
 
 @Suppress("unused")
 @SuppressLint("ConfigurationScreenWidthHeight")
-@OptIn(
-    ExperimentalHazeMaterialsApi::class
-)
 @Composable
 fun NoteAudioSheet(
     onDismiss: () -> Unit,
@@ -171,6 +166,8 @@ fun NoteAudioSheet(
     isBlackThemeActive: Boolean = false,
     isCoverModeActive: Boolean = false,
     backProgress: Float = 0f,
+    drawerTakesStartEdge: Boolean = false,
+    suspendDrawerWhileOpen: Boolean = false,
 ) {
     val hazeState = remember { HazeState() }
     val isDarkTheme = LocalIsDarkTheme.current
@@ -658,8 +655,12 @@ fun NoteAudioSheet(
             if (isCoverModeActive || isBlackThemeActive) Color.Black else backgroundColorState
 
         val safeDrawingPaddingStart =
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
-                .calculateStartPadding(layoutDirection)
+            if (drawerTakesStartEdge) {
+                0.dp
+            } else {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
+                    .calculateStartPadding(layoutDirection)
+            }
         val safeDrawingPaddingEnd =
             WindowInsets.safeDrawing.only(WindowInsetsSides.End).asPaddingValues()
                 .calculateEndPadding(layoutDirection)

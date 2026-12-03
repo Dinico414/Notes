@@ -8,21 +8,9 @@ plugins {
     alias(libs.plugins.google.gms.google.services)
 }
 
-// ── whisper.cpp ──────────────────────────────────────────────────────────────
-// Single source of truth is the `whisper` entry in gradle/libs.versions.toml.
-// Bumping it: (1) checks out the matching git tag in the vendored clone via
-// `syncWhisperCpp`, (2) forces CMake to re-configure with -DWHISPER_CPP_VERSION,
-// and (3) changes BuildConfig.WHISPER_CPP_VERSION, which the model manager uses
-// to detect and refresh stale on-device model files.
 val whisperVersion: String = libs.versions.whisper.get()
 val whisperCppDir: File = file("src/main/cpp/whisper.cpp")
 
-/**
- * Checks out the `v<whisper>` tag in the vendored whisper.cpp clone.
- *
- * Idempotent: becomes a no-op once the working tree already sits on the tag,
- * so it stays cheap on every incremental build.
- */
 tasks.register<Exec>("syncWhisperCpp") {
     group = "whisper"
     description = "Checks out whisper.cpp v$whisperVersion in src/main/cpp/whisper.cpp"
@@ -33,7 +21,6 @@ tasks.register<Exec>("syncWhisperCpp") {
     workingDir = whisperCppDir
     commandLine("git", "checkout", "--detach", "--force", "v$whisperVersion")
 
-    // Skip when already on the requested tag so we do not churn the tree.
     onlyIf {
         val current = providers.exec {
             workingDir = whisperCppDir
@@ -48,31 +35,11 @@ tasks.named("preBuild") {
     dependsOn("syncWhisperCpp")
 }
 
-/**
- * Keeps the bundled tiny model in step with the version catalog.
- *
- * Bumping `whisper` in libs.versions.toml should not require any manual file work, so this
- * task reconciles the asset itself:
- *
- *  1. If the correctly-stamped asset already exists, it does nothing.
- *  2. Otherwise it re-stamps: `downloadOnBump` decides whether that means a local copy
- *     (default, no network) or re-downloading from upstream.
- *  3. Superseded stamps are pruned so the APK does not carry every old model.
- *
- * Runs before the asset merge, so the renamed file is picked up by the same build.
- */
 val upstreamBaseUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 val tinyBaseName = "ggml-tiny"
 val tinyAssetDir = file("src/main/assets")
 val expectedTinyAsset = "$tinyBaseName-$whisperVersion.bin"
 
-/**
- * Set to `true` to re-download the tiny model from upstream on every version bump instead of
- * copying the previously bundled file. `-Pwhisper.downloadOnBump=true` on the command line.
- *
- * Default is a local copy: faster, works offline, and the weights are unchanged between
- * whisper.cpp releases unless upstream republishes them.
- */
 val downloadOnBump: Boolean =
     (project.findProperty("whisper.downloadOnBump") as String?)?.toBoolean() ?: false
 
@@ -83,7 +50,6 @@ tasks.register("syncWhisperAssets") {
     inputs.property("version", whisperVersion)
     inputs.property("downloadOnBump", downloadOnBump)
 
-    // Re-run whenever the catalogue version changes, even if the directory looks unchanged.
     outputs.upToDateWhen { false }
 
     doLast {
@@ -94,7 +60,6 @@ tasks.register("syncWhisperAssets") {
         } else {
             tinyAssetDir.mkdirs()
 
-            // Prefer an existing stamp; fall back to the un-stamped legacy name.
             val source = tinyAssetDir.listFiles { f: File ->
                 f.isFile && f.name.startsWith(tinyBaseName) && f.name.endsWith(".bin")
             }?.maxByOrNull { it.length() }
@@ -123,7 +88,6 @@ tasks.register("syncWhisperAssets") {
             }
         }
 
-        // Prune superseded stamps so only the current one ships in the APK.
         tinyAssetDir.listFiles { f: File ->
             f.isFile && f.name.startsWith("$tinyBaseName-") &&
                 f.name.endsWith(".bin") && f.name != expectedTinyAsset
@@ -132,14 +96,12 @@ tasks.register("syncWhisperAssets") {
             stale.delete()
         }
 
-        // Final guard: fail loudly rather than shipping an APK whose model would be missing.
         check(expected.exists() && expected.length() > 0) {
             "Bundled tiny asset '$expectedTinyAsset' is missing after sync."
         }
     }
 }
 
-// Must run before assets are merged into the APK.
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn("syncWhisperAssets")
 }
@@ -151,6 +113,7 @@ tasks.named("preBuild") {
 configure<ApplicationExtension> {
     namespace = "com.xenonware.notes"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.xenonware.notes"
@@ -242,8 +205,8 @@ dependencies {
 
     implementation(platform(libs.androidx.compose.bom))
 
-    implementation(libs.haze)
-    implementation(libs.haze.materials)
+    implementation(libs.haze.blur)
+    implementation(libs.haze.blur.materials)
     implementation(libs.androidx.animation.graphics)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.accompanist.systemuicontroller)

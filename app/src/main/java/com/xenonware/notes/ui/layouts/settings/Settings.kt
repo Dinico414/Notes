@@ -1,6 +1,9 @@
 package com.xenonware.notes.ui.layouts.settings
 
 import android.os.Build
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,6 +39,7 @@ import com.xenon.mylibrary.res.DialogVersionNumber
 import com.xenon.mylibrary.res.ThemeSetting
 import com.xenon.mylibrary.theme.DeviceConfigProvider
 import com.xenon.mylibrary.theme.LocalDeviceConfig
+import com.xenon.mylibrary.theme.coverValue
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenon.mylibrary.values.MediumPadding
 import com.xenon.mylibrary.values.NoSpacing
@@ -46,12 +50,14 @@ import com.xenonware.notes.presentation.sign_in.SignInState
 import com.xenonware.notes.viewmodel.LayoutType
 import com.xenonware.notes.viewmodel.SettingsViewModel
 import com.xenonware.notes.viewmodel.classes.SettingsItems
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
 @Composable
-fun DefaultSettings(
+fun Settings(
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel,
     layoutType: LayoutType,
@@ -63,9 +69,8 @@ fun DefaultSettings(
     onConfirmSignOut: () -> Unit,
     googleAuthUiClient: GoogleAuthUiClient,
     appSize: IntSize,
-    ) {
+) {
     DeviceConfigProvider(appSize = appSize) {
-
         val context = LocalContext.current
 
         val currentThemeTitle by viewModel.currentThemeTitle.collectAsState()
@@ -84,7 +89,6 @@ fun DefaultSettings(
         val showVersionDialog by viewModel.showVersionDialog.collectAsState()
         val showSignOutDialog by viewModel.showSignOutDialog.collectAsState()
 
-
         val packageManager = context.packageManager
         val packageName = context.packageName
         val packageInfo = remember {
@@ -97,7 +101,6 @@ fun DefaultSettings(
         val appVersion = packageInfo?.versionName ?: "N/A"
         val xenonUIVersion = BuildConfig.XENON_UI_VERSION
         val xenonCommonsVersion = BuildConfig.XENON_COMMONS_VERSION
-
 
         val containerSize = LocalWindowInfo.current.containerSize
         val applyCoverTheme = remember(containerSize, coverThemeEnabled) {
@@ -119,6 +122,12 @@ fun DefaultSettings(
 
         val hazeState = rememberHazeState()
 
+        // Cover mode used to get its own screen with hand-rolled padding; these two values are the
+        // only difference left, so they travel through `coverValue` instead of a second file.
+        val contentHorizontalPadding = coverValue(LargestPadding, NoSpacing)
+        val contentTopPadding = coverValue(LargestPadding, MediumPadding)
+        val contentBottomPadding = coverValue(LargestPadding, MediumPadding)
+
         ActivityScreen(
             titleText = stringResource(id = R.string.settings),
 
@@ -137,7 +146,6 @@ fun DefaultSettings(
             onNavigationIconClick = onNavigateBack,
             hasNavigationIconExtraContent = false,
             actions = {},
-            // isAppBarCollapsible = isAppBarCollapsible,
             modifier = Modifier.hazeSource(hazeState),
             content = { _ ->
                 Column(
@@ -145,11 +153,11 @@ fun DefaultSettings(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(
-                            start = LargestPadding,
-                            end = LargestPadding,
-                            top = LargestPadding,
+                            start = contentHorizontalPadding,
+                            end = contentHorizontalPadding,
+                            top = contentTopPadding,
                             bottom = WindowInsets.safeDrawing.asPaddingValues()
-                                .calculateBottomPadding() + LargestPadding
+                                .calculateBottomPadding() + contentBottomPadding
                         )
                 ) {
                     SettingsItems(
@@ -167,123 +175,113 @@ fun DefaultSettings(
                     )
                 }
             })
-        if (showThemeDialog) {
+
+        // A single scrim for whichever dialog is open. It fades in and out on its own clock
+        // rather than appearing/disappearing with each dialog, so the blur ramps instead of
+        // popping. One scrim also means the haze never stacks when dialogs swap.
+        val isAnyDialogOpen = showThemeDialog || showCoverSelectionDialog || showClearDataDialog ||
+                showResetSettingsDialog || showLanguageDialog || showVersionDialog || showSignOutDialog
+
+        val dialogHazeProgress by animateFloatAsState(
+            targetValue = if (isAnyDialogOpen) 1f else 0f,
+            animationSpec = tween(durationMillis = 300, easing = EaseOut),
+            label = "dialogHazeProgress"
+        )
+
+        // Haze 2 reads animated snapshot state inside the Style block, so the scrim ramps without
+        // recomposing the hazeBlur call site.
+        val dialogHazeStyle = remember {
+            HazeBlurStyle {
+                alpha(dialogHazeProgress)
+            }
+        }
+
+        if (dialogHazeProgress > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogThemeSelection(
-                    themeOptions = themeOptions,
-                    currentThemeIndex = dialogSelectedThemeIndex,
-                    onThemeSelected = { index -> viewModel.onThemeOptionSelectedInDialog(index) },
-                    onDismiss = { viewModel.dismissThemeDialog() },
-                    onConfirm = { viewModel.applySelectedTheme() },
-                    dialogTitle = stringResource(id = R.string.theme),
-                    confirmText = stringResource(id = R.string.ok)
-                )
-            }
+                    .hazeBlur(
+                        input = HazeInput.Backdrop(hazeState),
+                        style = dialogHazeStyle
+                    )
+            )
+        }
+
+        if (showThemeDialog) {
+            DialogThemeSelection(
+                themeOptions = themeOptions,
+                currentThemeIndex = dialogSelectedThemeIndex,
+                onThemeSelected = { index -> viewModel.onThemeOptionSelectedInDialog(index) },
+                onDismiss = { viewModel.dismissThemeDialog() },
+                onConfirm = { viewModel.applySelectedTheme() },
+                dialogTitle = stringResource(id = R.string.theme),
+                confirmText = stringResource(id = R.string.ok)
+            )
         }
         if (showCoverSelectionDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogCoverDisplaySelection(
-                    onConfirm = {
-                        viewModel.saveCoverDisplayMetrics(
-                            containerSize
-                        )
-                    },
-                    onDismiss = { viewModel.dismissCoverThemeDialog() },
-                    dialogTitle = stringResource(id = R.string.cover_screen_dialog_title),
-                    confirmText = stringResource(id = R.string.yes),
-                    action2Text = stringResource(id = R.string.no),
-                    descriptionText = stringResource(id = R.string.cover_dialog_description)
-                )
-            }
+            DialogCoverDisplaySelection(
+                onConfirm = {
+                    viewModel.saveCoverDisplayMetrics(
+                        containerSize
+                    )
+                },
+                onDismiss = { viewModel.dismissCoverThemeDialog() },
+                dialogTitle = stringResource(id = R.string.cover_screen_dialog_title),
+                confirmText = stringResource(id = R.string.yes),
+                action2Text = stringResource(id = R.string.no),
+                descriptionText = stringResource(id = R.string.cover_dialog_description)
+            )
         }
         if (showClearDataDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogClearDataConfirmation(
-                    onConfirm = { viewModel.confirmClearData() },
-                    onDismiss = { viewModel.dismissClearDataDialog() },
-                    dialogTitle = stringResource(id = R.string.clear_data_dialog_title),
-                    confirmText = stringResource(id = R.string.confirm),
-                    descriptionText = stringResource(id = R.string.clear_data_dialog_description)
-                )
-            }
+            DialogClearDataConfirmation(
+                onConfirm = { viewModel.confirmClearData() },
+                onDismiss = { viewModel.dismissClearDataDialog() },
+                dialogTitle = stringResource(id = R.string.clear_data_dialog_title),
+                confirmText = stringResource(id = R.string.confirm),
+                descriptionText = stringResource(id = R.string.clear_data_dialog_description)
+            )
         }
         if (showResetSettingsDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogResetSettingsConfirmation(
-                    onConfirm = { viewModel.confirmResetSettings() },
-                    onDismiss = { viewModel.dismissResetSettingsDialog() },
-                    dialogTitle = stringResource(id = R.string.reset_settings_dialog_title),
-                    confirmText = stringResource(id = R.string.confirm),
-                    descriptionText = stringResource(id = R.string.reset_settings_dialog_description)
-                )
-            }
+            DialogResetSettingsConfirmation(
+                onConfirm = { viewModel.confirmResetSettings() },
+                onDismiss = { viewModel.dismissResetSettingsDialog() },
+                dialogTitle = stringResource(id = R.string.reset_settings_dialog_title),
+                confirmText = stringResource(id = R.string.confirm),
+                descriptionText = stringResource(id = R.string.reset_settings_dialog_description)
+            )
         }
         if (showLanguageDialog && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogLanguageSelection(
-                    availableLanguages = availableLanguages,
-                    currentLanguageTag = selectedLanguageTagInDialog,
-                    onLanguageSelected = { tag -> viewModel.onLanguageSelectedInDialog(tag) },
-                    onDismiss = { viewModel.dismissLanguageDialog() },
-                    onConfirm = { viewModel.applySelectedLanguage() },
-                    dialogTitle = stringResource(id = R.string.language),
-                    confirmText = stringResource(id = R.string.ok)
-                )
-            }
+            DialogLanguageSelection(
+                availableLanguages = availableLanguages,
+                currentLanguageTag = selectedLanguageTagInDialog,
+                onLanguageSelected = { tag -> viewModel.onLanguageSelectedInDialog(tag) },
+                onDismiss = { viewModel.dismissLanguageDialog() },
+                onConfirm = { viewModel.applySelectedLanguage() },
+                dialogTitle = stringResource(id = R.string.language),
+                confirmText = stringResource(id = R.string.ok)
+            )
         }
         if (showVersionDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogVersionNumber(
-                    onDismiss = { viewModel.dismissVersionDialog() },
-                    dialogTitle = stringResource(id = R.string.version),
-                    confirmText = stringResource(id = R.string.more_infos),
-                    appString = stringResource(id = R.string.app_version),
-                    appVersion = appVersion,
-                    xenonUiString = stringResource(id = R.string.xenon_ui_version),
-                    xenonUIVersion = xenonUIVersion,
-                    xenonCommonsString = stringResource(id = R.string.xenon_commons_version),
-                    xenonCommonsVersion = xenonCommonsVersion
-                )
-            }
+            DialogVersionNumber(
+                onDismiss = { viewModel.dismissVersionDialog() },
+                dialogTitle = stringResource(id = R.string.version),
+                confirmText = stringResource(id = R.string.more_infos),
+                appString = stringResource(id = R.string.app_version),
+                appVersion = appVersion,
+                xenonUiString = stringResource(id = R.string.xenon_ui_version),
+                xenonUIVersion = xenonUIVersion,
+                xenonCommonsString = stringResource(id = R.string.xenon_commons_version),
+                xenonCommonsVersion = xenonCommonsVersion
+            )
         }
         if (showSignOutDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeEffect(hazeState)
-            ) {
-                DialogSignOut(
-                    onConfirm = onConfirmSignOut,
-                    onDismiss = { viewModel.dismissSignOutDialog() },
-                    dialogTitle = stringResource(id = R.string.sign_out),
-                    confirmText = stringResource(id = R.string.confirm),
-                    descriptionText = stringResource(id = R.string.sign_out_description)
-                )
-            }
+            DialogSignOut(
+                onConfirm = onConfirmSignOut,
+                onDismiss = { viewModel.dismissSignOutDialog() },
+                dialogTitle = stringResource(id = R.string.sign_out),
+                confirmText = stringResource(id = R.string.confirm),
+                descriptionText = stringResource(id = R.string.sign_out_description)
+            )
         }
     }
 }

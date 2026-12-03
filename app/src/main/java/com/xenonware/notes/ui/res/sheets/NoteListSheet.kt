@@ -72,9 +72,8 @@ import com.xenonware.notes.ui.theme.extendedMaterialColorScheme
 import com.xenonware.notes.viewmodel.NoteEditingViewModel
 import com.xenonware.notes.viewmodel.classes.Label
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,7 +85,6 @@ data class ListItem(
     var isChecked: Boolean,
 )
 
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun NoteListSheet(
     onDismiss: () -> Unit,
@@ -103,6 +101,8 @@ fun NoteListSheet(
     isBlackThemeActive: Boolean = false,
     isCoverModeActive: Boolean = false,
     backProgress: Float = 0f,
+    drawerTakesStartEdge: Boolean = false,
+    suspendDrawerWhileOpen: Boolean = false,
 ) {
     val hazeState = remember { HazeState() }
     val isDarkTheme = LocalIsDarkTheme.current
@@ -213,8 +213,12 @@ fun NoteListSheet(
         val animatedTopPadding = if (topPadding < 16.dp) 16.dp else topPadding
 
         val safeDrawingPaddingStart =
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
-                .calculateStartPadding(layoutDirection)
+            if (drawerTakesStartEdge) {
+                0.dp
+            } else {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
+                    .calculateStartPadding(layoutDirection)
+            }
         val safeDrawingPaddingEnd =
             WindowInsets.safeDrawing.only(WindowInsetsSides.End).asPaddingValues()
                 .calculateEndPadding(layoutDirection)

@@ -8,22 +8,19 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.IntSize
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.xenonware.notes.data.SharedPreferenceManager
 import com.xenonware.notes.presentation.sign_in.GoogleAuthUiClient
 import com.xenonware.notes.presentation.sign_in.SignInEvent
 import com.xenonware.notes.presentation.sign_in.SignInViewModel
-import com.xenonware.notes.ui.layouts.MainLayout
+import com.xenonware.notes.ui.layouts.notes.Notes
 import com.xenonware.notes.ui.theme.ScreenEnvironment
 import com.xenonware.notes.util.audio.GlobalAudioPlayer
-import com.xenonware.notes.viewmodel.LayoutType
 import com.xenonware.notes.viewmodel.NotesViewModel
 import kotlinx.coroutines.launch
 
@@ -80,16 +77,18 @@ class MainActivity : ComponentActivity() {
                 coverTheme = applyCoverTheme,
                 blackedOutModeEnabled = lastAppliedBlackedOutMode
             ) { layoutType, isLandscape ->
-                XenonApp(
-                    viewModel = viewModel,
-                    layoutType = layoutType,
-                    isLandscape = isLandscape,
-                    appSize = currentContainerSize,
-                    onOpenSettings = {
-                        val intent = Intent(currentContext, SettingsActivity::class.java)
-                        currentContext.startActivity(intent)
-                    },
-                )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Notes(
+                        viewModel = viewModel,
+                        layoutType = layoutType,
+                        isLandscape = isLandscape,
+                        appSize = currentContainerSize,
+                        onOpenSettings = {
+                            val intent = Intent(currentContext, SettingsActivity::class.java)
+                            currentContext.startActivity(intent)
+                        },
+                    )
+                }
             }
         }
     }
@@ -149,21 +148,3 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-fun XenonApp(
-    viewModel: NotesViewModel,
-    layoutType: LayoutType,
-    isLandscape: Boolean,
-    onOpenSettings: () -> Unit,
-    appSize: IntSize,
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        MainLayout(
-            viewModel = viewModel,
-            isLandscape = isLandscape,
-            layoutType = layoutType,
-            onOpenSettings = onOpenSettings,
-            appSize = appSize
-        )
-    }
-}

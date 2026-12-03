@@ -12,7 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.ViewModelProvider
-import com.xenonware.notes.ui.layouts.DevSettingsLayout
+import com.xenonware.notes.ui.layouts.dev_settings.DevSettings
 import com.xenonware.notes.ui.theme.ScreenEnvironment
 import com.xenonware.notes.viewmodel.DevSettingsViewModel
 import com.xenonware.notes.viewmodel.SettingsViewModel
@@ -43,7 +43,6 @@ class DevSettingsActivity : ComponentActivity() {
 
             val persistedAppThemeIndex by mainSettingsViewModel.persistedThemeIndex.collectAsState()
             val blackedOutEnabled by mainSettingsViewModel.blackedOutModeEnabled.collectAsState()
-            val coverThemeEnabled by mainSettingsViewModel.enableCoverTheme.collectAsState()
             val containerSize = LocalWindowInfo.current.containerSize
             val applyCoverTheme = mainSettingsViewModel.applyCoverTheme(containerSize)
 
@@ -51,7 +50,7 @@ class DevSettingsActivity : ComponentActivity() {
             ScreenEnvironment(
                 persistedAppThemeIndex, applyCoverTheme, blackedOutEnabled
             ) { layoutType, isLandscape ->
-                DevSettingsLayout(
+                DevSettings(
                     onNavigateBack = { finish() },
                     viewModel = devSettingsViewModel,
                     isLandscape = isLandscape,

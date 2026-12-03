@@ -1,5 +1,3 @@
-// File: com/xenonware/notes/ui/res/ListContent.kt
-
 package com.xenonware.notes.ui.res
 
 import androidx.compose.foundation.BorderStroke
@@ -53,10 +51,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xenon.mylibrary.theme.QuicksandTitleVariable
+import com.xenon.mylibrary.DrawerMode
 import com.xenon.mylibrary.res.DialogResetSettingsConfirmation
 import com.xenon.mylibrary.res.XenonDrawer
 import com.xenon.mylibrary.res.XenonTextField
+import com.xenon.mylibrary.theme.QuicksandTitleVariable
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenon.mylibrary.values.MediumPadding
 import com.xenonware.notes.R
@@ -101,6 +100,7 @@ fun ListContent(
     googleAuthUiClient: GoogleAuthUiClient,
     onFilterSelected: (NoteFilterType) -> Unit,
     drawerState: DrawerState? = null,
+    mode: DrawerMode = DrawerMode.Overlay,
 ) {
     val currentFilter by notesViewModel.noteFilterType.collectAsState()
     val selectedColors by notesViewModel.selectedColors.collectAsState()
@@ -116,6 +116,8 @@ fun ListContent(
     val userData = googleAuthUiClient.getSignedInUser()
     val showLocalOnly by notesViewModel.showLocalOnly.collectAsState()
 
+    val useFloatingDrawer = mode != DrawerMode.Pinned
+
     XenonDrawer(
         title = stringResource(R.string.app_name),
         profilePictureUrl = userData?.profilePictureUrl,
@@ -123,7 +125,9 @@ fun ListContent(
         isSignedIn = state.isSignInSuccessful,
         noAccIcon = painterResource(R.drawable.default_icon),
         profilePicDesc = stringResource(R.string.profile_picture),
-        drawerState = drawerState
+        drawerState = drawerState,
+        floating = useFloatingDrawer,
+        isLargeScreenLayout = !useFloatingDrawer
     ) {
             Column {
             // === Type Filters ===
@@ -132,26 +136,31 @@ fun ListContent(
                     icon = Icons.Rounded.ViewComfy,
                     label = stringResource(R.string.all_notes),
                     isSelected = currentFilter == NoteFilterType.ALL,
+                    useFloatingDrawer = useFloatingDrawer,
                     onClick = { onFilterSelected(NoteFilterType.ALL) })
                 FilterItem(
                     icon = Icons.Rounded.TextFields,
                     label = stringResource(R.string.text_notes),
                     isSelected = currentFilter == NoteFilterType.TEXT,
+                    useFloatingDrawer = useFloatingDrawer,
                     onClick = { onFilterSelected(NoteFilterType.TEXT) })
                 FilterItem(
                     icon = Icons.Rounded.Checklist,
                     label = stringResource(R.string.list_notes),
                     isSelected = currentFilter == NoteFilterType.LIST,
+                    useFloatingDrawer = useFloatingDrawer,
                     onClick = { onFilterSelected(NoteFilterType.LIST) })
                 FilterItem(
                     icon = Icons.Rounded.Mic,
                     label = stringResource(R.string.audio_notes),
                     isSelected = currentFilter == NoteFilterType.AUDIO,
+                    useFloatingDrawer = useFloatingDrawer,
                     onClick = { onFilterSelected(NoteFilterType.AUDIO) })
                 FilterItem(
                     icon = Icons.Rounded.Edit,
                     label = stringResource(R.string.sketch_notes),
                     isSelected = currentFilter == NoteFilterType.SKETCH,
+                    useFloatingDrawer = useFloatingDrawer,
                     onClick = { onFilterSelected(NoteFilterType.SKETCH) })
 
                 Spacer(modifier = Modifier.height(MediumPadding))
@@ -341,6 +350,7 @@ fun ListContent(
                             icon = Icons.AutoMirrored.Rounded.Label,
                             label = label.text,
                             isSelected = selectedLabel == label.id,
+                            useFloatingDrawer = useFloatingDrawer,
                             onClick = { notesViewModel.setLabelFilter(label.id) },
                             onDeleteClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)

@@ -36,11 +36,15 @@ fun FilterItem(
     isSelected: Boolean,
     onClick: () -> Unit,
     onDeleteClick: (() -> Unit)? = null,
+
+    useFloatingDrawer: Boolean = true,
 ) {
     val backgroundColor = if (isSelected) {
         colorScheme.inversePrimary
-    } else {
+    } else if (useFloatingDrawer) {
         colorScheme.surfaceContainerHigh
+    } else {
+        colorScheme.surfaceDim
     }
     Row(
         modifier = Modifier

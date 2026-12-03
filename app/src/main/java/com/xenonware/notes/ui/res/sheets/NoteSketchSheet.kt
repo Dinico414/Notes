@@ -99,11 +99,11 @@ import com.xenonware.notes.viewmodel.DrawingAction
 import com.xenonware.notes.viewmodel.NotesViewModel
 import com.xenonware.notes.viewmodel.classes.Label
 import com.xenonware.notes.viewmodel.classes.NotesItems
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,7 +111,6 @@ import kotlin.time.Duration.Companion.milliseconds
 
 
 @SuppressLint("ConfigurationScreenWidthHeight")
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 fun NoteSketchSheet(
@@ -144,7 +143,9 @@ fun NoteSketchSheet(
     isBlackThemeActive: Boolean = false,
     isCoverModeActive: Boolean = false,
     backProgress: Float = 0f,
-    initialPaths: String? = null
+    initialPaths: String? = null,
+    drawerTakesStartEdge: Boolean = false,
+    suspendDrawerWhileOpen: Boolean = false,
 ) {
     val hazeState = remember { HazeState() }
     val isDarkTheme = LocalIsDarkTheme.current
@@ -324,7 +325,13 @@ fun NoteSketchSheet(
         val topPadding = 4.dp + safeDrawingPaddingTop - safeDrawingPaddingTop * backProgress
         val animatedTopPadding = if (topPadding < 16.dp) 16.dp else topPadding
 
-        val safeDrawingPaddingStart = WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(layoutDirection)
+        val safeDrawingPaddingStart =
+            if (drawerTakesStartEdge) {
+                0.dp
+            } else {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
+                    .calculateStartPadding(layoutDirection)
+            }
         val safeDrawingPaddingEnd = WindowInsets.safeDrawing.only(WindowInsetsSides.End).asPaddingValues().calculateEndPadding(layoutDirection)
 
         val adaptivePaddingStart = if (safeDrawingPaddingStart <= 16.dp) 16.dp-safeDrawingPaddingStart else safeDrawingPaddingStart
@@ -512,8 +519,8 @@ fun NoteSketchSheet(
                                 .padding(horizontal = 16.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(colorScheme.surfaceDim)
-                                .hazeEffect(
-                                    state = hazeState,
+                                .hazeBlur(
+                                    input = HazeInput.Backdrop(hazeState),
                                     style = HazeMaterials.ultraThin(hazeThinColor)
                                 )
                         ) {
@@ -595,7 +602,6 @@ class CanvasViewModelFactory(private val application: Application) : ViewModelPr
 }
 
 @SuppressLint("ConfigurationScreenWidthHeight")
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun VerticalFloatingToolbar(
     onAction: (DrawingAction) -> Unit,
@@ -825,7 +831,10 @@ fun VerticalFloatingToolbar(
         modifier = modifier
             .clip(RoundedCornerShape(100f))
             .background(hazeThinColor)
-            .hazeEffect(state = hazeState, style = HazeMaterials.ultraThin(hazeThinColor))
+            .hazeBlur(
+                input = HazeInput.Backdrop(hazeState),
+                style = HazeMaterials.ultraThin(hazeThinColor)
+            )
             .padding(8.dp),
         contentAlignment = Alignment.Center
     ) {

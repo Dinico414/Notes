@@ -6,7 +6,9 @@ import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,6 +16,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.google.accompanist.systemuicontroller.rememberSystemUiController
+import com.xenon.mylibrary.res.LocalSettingsDefaults
+import com.xenon.mylibrary.res.SettingsDefaults
+import com.xenon.mylibrary.theme.LocalCoverMode
+import com.xenon.mylibrary.values.MediumLargeCornerRadius
+import com.xenon.mylibrary.values.MediumPadding
 import com.xenonware.notes.viewmodel.LayoutType
 
 @Composable
@@ -74,7 +81,27 @@ fun ScreenEnvironment(
                     )
                 }
             }
-            content(layoutType, isLandscape)
+
+            val coverBackgroundColor = Color.Black
+            val coverContentColor = Color.White
+            val coverSubtitleColor = Color.White.copy(alpha = 0.7f)
+
+            CompositionLocalProvider(
+                LocalCoverMode provides (layoutType == LayoutType.COVER),
+                LocalSettingsDefaults provides SettingsDefaults(
+                    tileBackgroundColorCover = coverBackgroundColor,
+                    tileContentColorCover = coverContentColor,
+                    tileSubtitleColorCover = coverSubtitleColor,
+                    tileShapeOverrideCover = RoundedCornerShape(MediumLargeCornerRadius),
+                    tileHorizontalPaddingCover = MediumPadding,
+                    tileVerticalPaddingCover = MediumPadding,
+                    containerPaddingCover = MediumPadding,
+                    descriptionColorCover = coverSubtitleColor,
+                    useGroupStylingCover = false,
+                ),
+            ) {
+                content(layoutType, isLandscape)
+            }
         }
     }
 }

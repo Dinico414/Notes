@@ -6,10 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.ViewModelProvider
@@ -21,7 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import com.xenonware.notes.data.SharedPreferenceManager
 import com.xenonware.notes.presentation.sign_in.GoogleAuthUiClient
 import com.xenonware.notes.presentation.sign_in.SignInViewModel
-import com.xenonware.notes.ui.layouts.SettingsLayout
+import com.xenonware.notes.ui.layouts.settings.Settings
 import com.xenonware.notes.ui.theme.ScreenEnvironment
 import com.xenonware.notes.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
@@ -87,47 +90,49 @@ class SettingsActivity : ComponentActivity() {
                     startDestination = SettingsDestinations.MAIN_SETTINGS_ROUTE
                 ) {
                     composable(SettingsDestinations.MAIN_SETTINGS_ROUTE) {
-                        SettingsLayout(
-                            onNavigateBack = { finish() },
-                            viewModel = settingsViewModel,
-                            isLandscape = isLandscape,
-                            layoutType = layoutType,
-                            onNavigateToDeveloperOptions = {
-                                val intent = Intent(context, DevSettingsActivity::class.java)
-                                context.startActivity(intent)
-                            },
-                            state = state,
-                            googleAuthUiClient = googleAuthUiClient,
-                            onSignInClick = {
-                                lifecycleScope.launch {
-                                    val signInResult = googleAuthUiClient.signIn(context)
-                                    signInViewModel.onSignInResult(signInResult)
-                                }
-                            },
-                            onSignOutClick = {
-                                settingsViewModel.onSignOutClicked()
-                            },
-                            onConfirmSignOut = {
-                                lifecycleScope.launch {
-                                    googleAuthUiClient.signOut(context)
-                                    
-                                    val offlineNotes = sharedPreferenceManager.notesItems.filter { it.isOffline }
-                                    sharedPreferenceManager.notesItems = offlineNotes
-                                    
-                                    sharedPreferenceManager.isUserLoggedIn = false
-                                    settingsViewModel.dismissSignOutDialog()
-                                    signInViewModel.resetState()
-                                    
-                                    val intent = packageManager.getLaunchIntentForPackage(packageName)
-                                    if (intent != null) {
-                                        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                        startActivity(intent)
-                                        finish()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Settings(
+                                onNavigateBack = { finish() },
+                                viewModel = settingsViewModel,
+                                isLandscape = isLandscape,
+                                layoutType = layoutType,
+                                onNavigateToDeveloperOptions = {
+                                    val intent = Intent(context, DevSettingsActivity::class.java)
+                                    context.startActivity(intent)
+                                },
+                                state = state,
+                                googleAuthUiClient = googleAuthUiClient,
+                                onSignInClick = {
+                                    lifecycleScope.launch {
+                                        val signInResult = googleAuthUiClient.signIn(context)
+                                        signInViewModel.onSignInResult(signInResult)
                                     }
-                                }
-                            },
-                            appSize = currentContainerSize
-                        )
+                                },
+                                onSignOutClick = {
+                                    settingsViewModel.onSignOutClicked()
+                                },
+                                onConfirmSignOut = {
+                                    lifecycleScope.launch {
+                                        googleAuthUiClient.signOut(context)
+
+                                        val offlineNotes = sharedPreferenceManager.notesItems.filter { it.isOffline }
+                                        sharedPreferenceManager.notesItems = offlineNotes
+
+                                        sharedPreferenceManager.isUserLoggedIn = false
+                                        settingsViewModel.dismissSignOutDialog()
+                                        signInViewModel.resetState()
+
+                                        val intent = packageManager.getLaunchIntentForPackage(packageName)
+                                        if (intent != null) {
+                                            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                            startActivity(intent)
+                                            finish()
+                                        }
+                                    }
+                                },
+                                appSize = currentContainerSize
+                            )
+                        }
                     }
                 }
             }
