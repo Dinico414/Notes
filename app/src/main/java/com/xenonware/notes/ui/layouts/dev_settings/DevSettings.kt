@@ -19,8 +19,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import com.xenon.mylibrary.ActivityScreen
 import com.xenon.mylibrary.theme.DeviceConfigProvider
+import com.xenon.mylibrary.theme.LayoutType
 import com.xenon.mylibrary.theme.LocalDeviceConfig
 import com.xenon.mylibrary.theme.coverValue
 import com.xenon.mylibrary.values.LargestPadding
@@ -28,7 +30,6 @@ import com.xenon.mylibrary.values.MediumPadding
 import com.xenon.mylibrary.values.NoSpacing
 import com.xenonware.notes.R
 import com.xenonware.notes.viewmodel.DevSettingsViewModel
-import com.xenon.mylibrary.theme.LayoutType
 import com.xenonware.notes.viewmodel.classes.DevSettingsItems
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -51,7 +52,6 @@ fun DevSettings(
             LocalDeviceConfig.current.isCommunicator || LocalDeviceConfig.current.isMindOne
         val appHeight = configuration.screenHeightDp.dp
 
-        // The expand rule is shared so every Xenon app agrees on it.
         val isAppBarExpandable = com.xenon.mylibrary.theme.isAppBarExpandable(
             layoutType = layoutType,
             isLandscape = isLandscape,
@@ -96,7 +96,7 @@ fun DevSettings(
                 }
             },
             modifier = Modifier.hazeSource(hazeState),
-            content = { _ ->
+            content = { contentPadding ->
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -105,7 +105,10 @@ fun DevSettings(
                             start = contentHorizontalPadding,
                             end = contentHorizontalPadding,
                             top = contentTopPadding,
-                            bottom = contentBottomPadding
+                            bottom = max(
+                                contentPadding.calculateBottomPadding(),
+                                contentBottomPadding,
+                            )
                         )
                 ) {
                     DevSettingsItems(

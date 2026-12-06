@@ -5,7 +5,6 @@ package com.xenonware.notes.viewmodel.classes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import com.xenon.mylibrary.res.LocalSettingsDefaults
 import com.xenon.mylibrary.res.SettingsGroup
 import com.xenon.mylibrary.res.SettingsSwitchTile
 import com.xenon.mylibrary.res.resolved
-import com.xenon.mylibrary.values.LargerPadding
 import com.xenonware.notes.R
 import com.xenonware.notes.viewmodel.DevSettingsViewModel
 
@@ -31,10 +29,12 @@ fun DevSettingsItems(
 
     val (_, _, _, outerGroupSpacing, _, _, _) = LocalSettingsDefaults.current.resolved()
 
+    // No padding here on purpose. The screen already applies `contentHorizontalPadding` /
+    // `contentTopPadding` / `contentBottomPadding` around this list, so padding it again doubled the
+    // inset. `SettingsItems` is the sibling to copy: it adds none either, and the screen is the
+    // single place that knows the cover-vs-compact values.
     Column(
-        modifier = modifier
-            .padding(LargerPadding)
-            .fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(outerGroupSpacing),
     ) {
         Text(
