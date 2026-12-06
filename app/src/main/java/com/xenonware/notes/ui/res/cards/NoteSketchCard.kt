@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
+import com.xenon.mylibrary.theme.coverTokens
 import com.xenon.mylibrary.values.ExtraLargerCornerRadius
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenonware.notes.ui.theme.LocalIsDarkTheme
@@ -147,7 +148,10 @@ fun NoteSketchCard(
             animationSpec = tween(durationMillis = 500), label = "backgroundColorState"
         )
 
-        val canvasBackgroundColor = if (isCoverModeActive || isBlackThemeActive) Color.Black else backgroundColorState
+        // Black canvas in cover/black mode comes from the shared cover tokens.
+        val canvasBackgroundColor =
+            if (isCoverModeActive || isBlackThemeActive) coverTokens.contentBackgroundColor
+            else backgroundColorState
 
         Box(
             modifier = modifier

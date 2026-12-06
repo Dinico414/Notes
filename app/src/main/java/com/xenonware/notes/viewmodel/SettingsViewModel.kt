@@ -37,10 +37,6 @@ enum class ThemeSetting(val title: String, val nightModeFlag: Int) {
     SYSTEM("System", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
 }
 
-enum class LayoutType {
-    COVER, SMALL, COMPACT, MEDIUM, EXPANDED
-}
-
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val sharedPreferenceManager = SharedPreferenceManager(application)
     val themeOptions = ThemeSetting.entries.toTypedArray()

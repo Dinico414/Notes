@@ -102,6 +102,7 @@ import com.xenon.mylibrary.res.TopContentBar
 import com.xenon.mylibrary.res.XenonDialog
 import com.xenon.mylibrary.res.XenonDropDown
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
+import com.xenon.mylibrary.theme.coverTokens
 import com.xenonware.notes.service.WhisperDownloadService
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.res.TranscriptDisplay
@@ -651,8 +652,10 @@ fun NoteAudioSheet(
             label = "backgroundColorState"
         )
         val bottomPadding = safeDrawingPaddingBottom + toolbarHeight + 16.dp
+        // Black editor surface in cover/black mode comes from the shared cover tokens.
         val backgroundColor =
-            if (isCoverModeActive || isBlackThemeActive) Color.Black else backgroundColorState
+            if (isCoverModeActive || isBlackThemeActive) coverTokens.contentBackgroundColor
+            else backgroundColorState
 
         val safeDrawingPaddingStart =
             if (drawerTakesStartEdge) {

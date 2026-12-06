@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -21,6 +22,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
+import com.xenon.mylibrary.theme.DefaultThemeTransition
+import com.xenon.mylibrary.theme.ThemeTransitionSpec
+import com.xenon.mylibrary.theme.animateColorScheme
+import com.xenon.mylibrary.theme.animateThemeColors
+import com.xenon.mylibrary.theme.toCoverMode as commonsToCoverMode
 
 data class ExtendedMaterialColorScheme(
     val inverseError: Color,
@@ -692,13 +698,10 @@ fun ColorScheme.toBlackedOut(): ColorScheme {
     )
 }
 
-fun ColorScheme.toCoverMode(): ColorScheme {
-    return this.copy(
-        background = Color.Black,
-        surfaceContainer = Color.Black,
-        surfaceBright = Color.Black
-    )
-}
+// The cover palette (background/surface all black) and every other cover value now live in
+// Xenon-Commons' `CoverTokens`, so Notes does not re-declare them. Kept as an extension so existing
+// call sites keep compiling.
+fun ColorScheme.toCoverMode(): ColorScheme = commonsToCoverMode()
 
 @Composable
 fun XenonTheme(
@@ -713,6 +716,9 @@ fun XenonTheme(
     useRedTheme: Boolean = false,
     useTurquoiseTheme: Boolean = false,
     useYellowTheme: Boolean = false,
+    // Flip to false for previews/tests that must render the final palette immediately.
+    animateThemeChanges: Boolean = true,
+    themeTransition: ThemeTransitionSpec = DefaultThemeTransition,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -826,6 +832,64 @@ fun XenonTheme(
         }
     }
 
+    // Cross-fade every colour token instead of snapping to the new palette in one frame.
+    //
+    // Cover mode must NOT fade: it is a layout change (no rail, no gutter, different corner
+    // radius), so cross-fading reads as the screen dissolving. Keying the animation on the cover
+    // flag restarts it from the new colours whenever that flag flips, making the cover switch snap
+    // while light/dark/black/palette changes still cross-fade.
+    val paletteAnimates = animateThemeChanges && themeTransition.animates
+
+    val animatedColorScheme = if (paletteAnimates) {
+        key(isCoverMode) {
+            animateColorScheme(baseColorScheme, themeTransition)
+        }
+    } else {
+        baseColorScheme
+    }
+
+    // The extended palette has ~30 colours (note fills, draw inks, label). They are cross-faded
+    // positionally: read them out, animate the list, rebuild. The list length is constant across
+    // themes, which is what makes the positional slots stable.
+    // Same key as the Material scheme so a cover-mode flip never leaves half the palette faded.
+    val animatedExtendedColorScheme = if (paletteAnimates) {
+        key(isCoverMode) {
+        val source = extendedColorScheme
+        val animated = animateThemeColors(
+            listOf(
+                source.inverseError, source.inverseOnError,
+                source.inverseErrorContainer, source.inverseOnErrorContainer,
+                source.label,
+                source.noteDefault, source.noteRed, source.noteOrange, source.noteYellow,
+                source.noteGreen, source.noteTurquoise, source.noteBlue, source.notePurple,
+                source.invertNoteRed, source.invertNoteOrange, source.invertNoteYellow,
+                source.invertNoteGreen, source.invertNoteTurquoise, source.invertNoteBlue,
+                source.invertNotePurple,
+                source.drawDefault, source.drawRed, source.drawOrange, source.drawYellow,
+                source.drawGreen, source.drawTurquoise, source.drawBlue, source.drawPurple,
+            ),
+            themeTransition,
+        )
+        source.copy(
+            inverseError = animated[0], inverseOnError = animated[1],
+            inverseErrorContainer = animated[2], inverseOnErrorContainer = animated[3],
+            label = animated[4],
+            noteDefault = animated[5], noteRed = animated[6], noteOrange = animated[7],
+            noteYellow = animated[8], noteGreen = animated[9], noteTurquoise = animated[10],
+            noteBlue = animated[11], notePurple = animated[12],
+            invertNoteRed = animated[13], invertNoteOrange = animated[14],
+            invertNoteYellow = animated[15], invertNoteGreen = animated[16],
+            invertNoteTurquoise = animated[17], invertNoteBlue = animated[18],
+            invertNotePurple = animated[19],
+            drawDefault = animated[20], drawRed = animated[21], drawOrange = animated[22],
+            drawYellow = animated[23], drawGreen = animated[24], drawTurquoise = animated[25],
+            drawBlue = animated[26], drawPurple = animated[27],
+        )
+        }
+    } else {
+        extendedColorScheme
+    }
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -839,11 +903,11 @@ fun XenonTheme(
     }
 
     CompositionLocalProvider(
-        LocalExtendedMaterialColorScheme provides extendedColorScheme,
+        LocalExtendedMaterialColorScheme provides animatedExtendedColorScheme,
         LocalIsDarkTheme provides darkTheme
     ) {
         MaterialTheme(
-            colorScheme = baseColorScheme,
+            colorScheme = animatedColorScheme,
             typography = Typography,
             motionScheme = expressive(),
             content = content

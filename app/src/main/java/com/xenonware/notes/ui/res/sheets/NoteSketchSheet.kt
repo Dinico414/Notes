@@ -87,6 +87,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import com.xenon.mylibrary.res.MenuItem
 import com.xenon.mylibrary.res.TopContentBar
+import com.xenon.mylibrary.theme.coverTokens
 import com.xenonware.notes.R
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.theme.LocalIsDarkTheme
@@ -302,7 +303,10 @@ fun NoteSketchSheet(
             targetValue = if (selectedTheme == "Default") colorScheme.surfaceContainer else colorScheme.secondaryContainer,
             animationSpec = tween(durationMillis = 500), label = "backgroundColorState"
         )
-        val backgroundColor = if (isCoverModeActive || isBlackThemeActive) Color.Black else backgroundColorState
+        // Black editor surface in cover/black mode comes from the shared cover tokens.
+        val backgroundColor =
+            if (isCoverModeActive || isBlackThemeActive) coverTokens.contentBackgroundColor
+            else backgroundColorState
         val currentColorScheme = colorScheme
         val currentExtendedColorScheme = extendedMaterialColorScheme
 

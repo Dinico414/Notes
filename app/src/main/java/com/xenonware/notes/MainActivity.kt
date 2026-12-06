@@ -9,6 +9,8 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -39,29 +41,27 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private var lastAppliedTheme: Int = -1
-    private var lastAppliedCoverThemeEnabled: Boolean = false
-    private var lastAppliedBlackedOutMode: Boolean = false
+    private val themePreferenceState = mutableStateOf(0)
+    private val blackedOutModeState = mutableStateOf(false)
+    private val coverThemeEnabledState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         sharedPreferenceManager = SharedPreferenceManager(applicationContext)
 
-        val initialThemePref = sharedPreferenceManager.theme
-        val initialCoverThemeEnabledSetting = sharedPreferenceManager.coverThemeEnabled
-        val initialBlackedOutMode = sharedPreferenceManager.blackedOutModeEnabled
+        updateAppCompatDelegateTheme(sharedPreferenceManager.theme)
 
-        updateAppCompatDelegateTheme(initialThemePref)
-
-        lastAppliedTheme = initialThemePref
-        lastAppliedCoverThemeEnabled = initialCoverThemeEnabledSetting
-        lastAppliedBlackedOutMode = initialBlackedOutMode
+        themePreferenceState.value = sharedPreferenceManager.theme
+        blackedOutModeState.value = sharedPreferenceManager.blackedOutModeEnabled
+        coverThemeEnabledState.value = sharedPreferenceManager.coverThemeEnabled
 
         setContent {
             val currentContext = LocalContext.current
             val currentContainerSize = LocalWindowInfo.current.containerSize
-            val applyCoverTheme = sharedPreferenceManager.isCoverThemeApplied(currentContainerSize)
+            val applyCoverTheme = remember(currentContainerSize, coverThemeEnabledState.value) {
+                sharedPreferenceManager.isCoverThemeApplied(currentContainerSize)
+            }
 
             // REAL-TIME SYNC ON SIGN-IN
             LaunchedEffect(Unit) {
@@ -73,9 +73,9 @@ class MainActivity : ComponentActivity() {
             }
 
             ScreenEnvironment(
-                themePreference = lastAppliedTheme,
+                themePreference = themePreferenceState.value,
                 coverTheme = applyCoverTheme,
-                blackedOutModeEnabled = lastAppliedBlackedOutMode
+                blackedOutModeEnabled = blackedOutModeState.value
             ) { layoutType, isLandscape ->
                 Column(modifier = Modifier.fillMaxSize()) {
                     Notes(
@@ -113,25 +113,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Theme handling
-        val currentThemePref = sharedPreferenceManager.theme
-        val currentCoverThemeEnabledSetting = sharedPreferenceManager.coverThemeEnabled
-        val currentBlackedOutMode = sharedPreferenceManager.blackedOutModeEnabled
-
-        if (currentThemePref != lastAppliedTheme ||
-            currentCoverThemeEnabledSetting != lastAppliedCoverThemeEnabled ||
-            currentBlackedOutMode != lastAppliedBlackedOutMode
-        ) {
-            if (currentThemePref != lastAppliedTheme) {
-                updateAppCompatDelegateTheme(currentThemePref)
-            }
-
-            lastAppliedTheme = currentThemePref
-            lastAppliedCoverThemeEnabled = currentCoverThemeEnabledSetting
-            lastAppliedBlackedOutMode = currentBlackedOutMode
-
-            recreate()
-        }
+        themePreferenceState.value = sharedPreferenceManager.theme
+        blackedOutModeState.value = sharedPreferenceManager.blackedOutModeEnabled
+        coverThemeEnabledState.value = sharedPreferenceManager.coverThemeEnabled
     }
 
     override fun onDestroy() {

@@ -28,7 +28,7 @@ import com.xenon.mylibrary.values.MediumPadding
 import com.xenon.mylibrary.values.NoSpacing
 import com.xenonware.notes.R
 import com.xenonware.notes.viewmodel.DevSettingsViewModel
-import com.xenonware.notes.viewmodel.LayoutType
+import com.xenon.mylibrary.theme.LayoutType
 import com.xenonware.notes.viewmodel.classes.DevSettingsItems
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -51,13 +51,13 @@ fun DevSettings(
             LocalDeviceConfig.current.isCommunicator || LocalDeviceConfig.current.isMindOne
         val appHeight = configuration.screenHeightDp.dp
 
-        val isAppBarExpandable = when (layoutType) {
-            LayoutType.COVER -> false
-            LayoutType.SMALL -> false
-            LayoutType.COMPACT -> !isLandscape && !isCompact && appHeight >= 460.dp
-            LayoutType.MEDIUM -> true
-            LayoutType.EXPANDED -> true
-        }
+        // The expand rule is shared so every Xenon app agrees on it.
+        val isAppBarExpandable = com.xenon.mylibrary.theme.isAppBarExpandable(
+            layoutType = layoutType,
+            isLandscape = isLandscape,
+            isCompactDevice = isCompact,
+            appHeight = appHeight,
+        )
 
         val contentHorizontalPadding = coverValue(LargestPadding, NoSpacing)
         val contentTopPadding = coverValue(LargestPadding, MediumPadding)

@@ -1,0 +1,304 @@
+# Task: Migrate this project from <COMMONS_LIBRARY> 3.x to 4.x
+
+You are a senior Android engineer working in the <THIS_PROJECT> repository.
+<COMMONS_LIBRARY> (the shared "commons" module/library) has been bumped from
+3.x.x to 4.x.x, and sibling apps like the Note app and the ToDo app have
+already completed this migration.
+
+Do not write any code until the analysis phase below is finished and you have
+shown me the findings.
+
+Every API named in this document was read out of the Commons 4.x sources rather
+than recalled, so treat these as the contract. Where a name below disagrees with
+what you remember of the old API, the name below wins.
+
+---
+
+## Phase 1 — Establish what changed in commons 3.x → 4.x (Reference Architecture)
+
+Commons 4.x and the accompanying app refactor established four pillars.
+
+### 1. Centralized cover & adaptive tokens
+
+`com.xenon.mylibrary.theme.CoverMode.kt` is the single source of truth:
+
+- `CoverTokens` (immutable data class) — `screenBackgroundColor`,
+  `contentBackgroundColor`, `contentColor`, `subtitleColor`, `surfaceColor`,
+  `contentHorizontalPadding`, `contentTopPadding`, `contentBottomPadding`.
+- `DefaultCoverTokens`, `LocalCoverTokens`, `coverTokens` (the read accessor).
+- `LocalCoverMode: Boolean` / `coverValue(normal, cover)` — screens read these
+  instead of threading a `coverMode: Boolean` parameter down the tree.
+- `ProvideCoverMode(isCoverMode, coverTokens, settingsDefaultsCover, content)`
+  installs `LocalCoverMode`, `LocalCoverTokens` and the cover-side
+  `LocalSettingsDefaults` in one shot. It also derives tile styling from the
+  tokens, so a tile, a screen background and an app bar cannot drift apart.
+- `resolveLayoutType(dimensionForLayout, coverTheme): LayoutType` — breakpoints
+  are `< 320dp SMALL`, `< 600dp COMPACT`, `< 840dp MEDIUM`, else `EXPANDED`;
+  `coverTheme = true` short-circuits to `COVER`. `dimensionForLayout` is the
+  *shorter* edge, i.e. width in portrait and height in landscape.
+- `isAppBarExpandable(layoutType, isLandscape, isCompactDevice, appHeight,
+  minExpandedHeight = AppBarExpandableMinHeight)` — cover and small never
+  expand; compact only in portrait, off a narrow form factor, and only above
+  `minExpandedHeight` (460dp); medium and expanded always expand.
+
+`ScreenEnvironment(themePreference, coverTheme, blackedOutModeEnabled,
+useDynamicColor, coverTokens, content)` resolves the layout type, picks the
+dark/light scheme, drives the system bars, and calls `ProvideCoverMode` around
+`content`. It is the only place that needs to know a window is a cover display.
+
+### 2. Single-presentation consolidation (cover + compact merge)
+
+- Separate form-factor layout files (`NotesCover.kt` vs `NotesCompact.kt`) are
+  abolished.
+- Each screen is **one** stateful Composable (`fun Notes`, `fun Todo`) where
+  cover mode is a mode, not a separate component tree: `val isCoverMode =
+  LocalCoverMode.current`.
+- All drawer / presentation / sheet state is hoisted **above** the layout
+  branch so nothing resets when the window reclassifies.
+- `ActivityScreen` serves both modes. Cover asks for an overlay-only drawer via
+  `allowDrawerPinning = false`; it never pins, never splits and draws no rail.
+  Large/compact windows get the adaptive side rail and pinned drawers.
+
+### 3. Haze 2.x integration
+
+Haze is at `2.1.0` and is split across three artifacts — the version catalog
+must declare all three, since `hazeBlur` and `HazeMaterials` are not in the
+core module:
+
+```toml
+haze = "2.1.0"
+
+haze      = { module = "dev.chrisbanes.haze:haze",                version.ref = "haze" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur",           version.ref = "haze" }
+haze-blur-materials = { module = "dev.chrisbanes.haze:haze-blur-materials", version.ref = "haze" }
+```
+
+The 2.x API, as used throughout Commons:
+
+| Concern | 2.x API |
+|---|---|
+| State | `HazeState()` — plain constructor; Commons uses `remember { HazeState() }` |
+| Mark the blurred source | `Modifier.hazeSource(hazeState)` |
+| Apply the blur | `Modifier.hazeBlur(input = …, style = …)` |
+| Blur everything registered as a source | `HazeInput.Sources(hazeState)` |
+| Blur what sits behind, with optional source fallback | `HazeInput.Backdrop(state)` |
+| Blur the modifier's own content | `HazeInput.Content` |
+| Style | `HazeBlurStyle { alpha(f); blurRadius(dp); backgroundColor(c); … }` or a material |
+
+`HazeInput.Sources(state)` is the house default — every call site in Commons
+uses it. `HazeBlurStyle { … }` is a plain function taking a scope lambda (also
+available: `HazeMaterials.ultraThin(tint)`).
+
+Reference implementation, `AdaptiveDrawer.kt` — mark the source, then blur:
+
+```kotlin
+val hazeState = remember { HazeState() }
+val blurActive = drawerHazeEnabled && blurBehindOverlay && scrimAlpha > 0f
+
+Box(
+    modifier = Modifier
+        .fillMaxSize()
+        .then(if (blurActive) Modifier.hazeSource(hazeState) else Modifier),
+) { content() }
+
+if (scrimAlpha > 0f) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (blurActive) {
+                    Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = scrimBlurStyle)
+                } else {
+                    Modifier
+                }
+            )
+            .background(scrimColor.copy(alpha = scrimColor.alpha * scrimAlpha)),
+    )
+}
+```
+
+Migration link: https://chrisbanes.github.io/haze/2.1.0/migrating-2.0/
+
+### 4. Animated theme transitions & state-driven themes
+
+`com.xenon.mylibrary.theme.ThemeTransition.kt`:
+
+- `ThemeTransitionSpec(durationMillis = 400, easing = FastOutSlowInEasing)` with
+  `val animates: Boolean = durationMillis > 0`.
+- `ThemeTransitionSpec.None` — `durationMillis = 0`, i.e. snap.
+- `DefaultThemeTransition` — the 400ms default.
+- `animateColorScheme(target, spec): ColorScheme` — cross-fades every token.
+- `animateThemeColors(target: List<Color>, spec): List<Color>` — same for the
+  extended palette.
+
+`XenonTheme(darkTheme, useBlackedOutDarkTheme, isCoverMode, dynamicColor,
+animateThemeChanges = true, themeTransition = DefaultThemeTransition, content)`
+wires it up. The important part is the keying:
+
+```kotlin
+val animatedColorScheme = if (animateThemeChanges && themeTransition.animates) {
+    key(isCoverMode) { animateColorScheme(baseColorScheme, themeTransition) }
+} else {
+    baseColorScheme
+}
+```
+
+**Keying on `isCoverMode` is deliberate.** A cover-mode flip is a *layout*
+change — no rail, no gutter, different corner radius — so cross-fading it reads
+as the screen dissolving. `key`ing restarts the animation from the new colours,
+which makes the cover switch snap, while light/dark/blacked-out (same key) still
+cross-fade over the full 400ms. The extended palette uses the **same key** so
+the two can never be half-faded relative to each other.
+
+- **No `recreate()`**: activities hold theme preferences in Compose state
+  (`mutableStateOf`) and update them reactively, rather than restarting.
+
+### Toolchain baseline (from Commons `build.gradle.kts`)
+
+| Setting | Value |
+|---|---|
+| `compileSdk` / `targetSdk` | 37 (compileSdkMinor 2) |
+| `minSdk` | 29 |
+| Java source/target | 21 |
+| AGP | 9.5.3 |
+| Kotlin | 2.4.21 |
+| Compose BOM | 2026.11.01 |
+| material3 | 1.5.0 |
+
+Do not assume `recreate()`-era SDK levels; AGP 9 and Java 21 are required.
+
+---
+
+## Phase 2 — Reverse-engineer how Note and ToDo migrated
+
+### 1. Layout files & structure
+
+- **Before**: `NotesCover.kt` + `NotesCompact.kt`, each with its own state.
+- **After**: one `Notes.kt` with `val isCoverMode = LocalCoverMode.current`.
+  Drawer state, presentation state and sheet state are hoisted above the
+  layout branch so a window reclassification does not reset them.
+
+### 2. Activity theme integration
+
+- **Before**: `onResume()` compared the stored preference and called
+  `recreate()` when it differed.
+- **After**: `MainActivity` declares Compose state for `themePreferenceState`,
+  `blackedOutModeState` and `coverThemeEnabledState`, and refreshes those in
+  `onResume()` without recreating. The palette then cross-fades in place.
+
+### 3. Commons 4.x API usage
+
+**ActivityScreen** — the arguments that matter, with their real defaults:
+
+```kotlin
+ActivityScreen(
+    titleText = stringResource(id = R.string.app_name),
+    expandable = isAppBarExpandable,          // Boolean, default true
+    expandableCover = false,                  // default false — cover never expands
+    drawerState = drawerState,                // AdaptiveDrawerState
+    drawerMode = null,                        // DrawerMode? — null lets it resolve
+    allowDrawerPinning = !isCoverMode && (!deviceConfig.isSurfaceDuo || spannedCapable),
+    pinDrawerByDefaultOnWideScreens = true,
+    drawerWidth = DrawerWidth,
+    isSpannedMode = spannedCapable,           // Boolean? — null = unknown
+    spannedHingeGap = null,                   // Dp?
+    onNavigationIconToggleOverride = null,
+    rightSliverContent = null,                // vertical rail slot when used
+    rightSliverWidth = 80.dp,
+    toolbar = floatingToolbar,                // @Composable (slot: ToolbarSlot) -> Unit
+    spannedToolbar = null,
+    useVerticalToolbar = useVerticalToolbar,  // Boolean? — null = auto
+    railWidth = RailWidth,
+    drawerHazeEnabled = true,
+    overlayContent = sheetOverlay,
+    sheetOpen = isSheetOpen,
+    drawerContent = { mode -> ... },          // (DrawerMode) -> Unit
+    dialogs = { ... },
+    content = { contentPadding -> ... },      // @Composable (PaddingValues) -> Unit
+)
+```
+
+**Read the inset contract before touching content padding.** `ActivityScreen`
+already applies `paddingValuesFromAppBar.top` to the Column that hosts
+`content`, then hands the *same* top value back as `contentPadding.top`:
+
+```kotlin
+val contentPadding = PaddingValues(
+    start = paddingValuesFromAppBar.calculateStartPadding(layoutDirection),
+    top = paddingValuesFromAppBar.calculateTopPadding(),   // already applied upstream
+    end = paddingValuesFromAppBar.calculateEndPadding(layoutDirection),
+    bottom = max(safeBottom, bottomBarClearance),          // NOT applied upstream
+)
+```
+
+So: **do not** re-apply `contentPadding.calculateTopPadding()` inside `content`,
+and **do** honour `contentPadding.calculateBottomPadding()`. Applying the top
+twice is a real bug that shipped once — it reserves phantom space at the top of
+the content pane and pushes centred empty states visibly below centre. For
+scroll containers the top inset becomes `contentPadding = PaddingValues(top = …,
+bottom = contentPadding.calculateBottomPadding())`; for a centred empty state,
+bottom padding only.
+
+**Haze 2.x backdrop blur** (see the `AdaptiveDrawer` snippet in Phase 1 for the
+canonical form):
+
+```kotlin
+val hazeState = remember { HazeState() }
+val dialogScrimStyle = remember {
+    HazeBlurStyle { alpha(dialogHazeProgress) }
+}
+
+Box(
+    modifier = Modifier
+        .fillMaxSize()
+        .then(if (isAnyDialogOpen) Modifier.hazeSource(hazeState) else Modifier)
+) {
+    // content
+}
+if (dialogHazeProgress > 0f) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hazeBlur(input = HazeInput.Sources(hazeState), style = dialogScrimStyle)
+    )
+}
+```
+
+Note the pairing: `hazeSource` on the content, `hazeBlur` on the scrim, and the
+scrim gated on progress being above zero.
+
+---
+
+## Phase 3 — Map that pattern onto this project
+
+1. **Inventory**: list this project's current layout files, theme setup, and
+   every commons 3.x usage — including which Haze 1.x symbols are imported and
+   which files call `recreate()`.
+2. **Migration plan**: file-by-file add/modify/delete list in dependency order:
+   - Step 1: Commons dependency + version catalog. Declare **all three** Haze
+     artifacts, not just `haze`.
+   - Step 2: `MainActivity` → state-driven theme management, `recreate()`
+     removed, preferences held in `mutableStateOf`.
+   - Step 3: Consolidate cover and compact layouts into a single Composable per
+     screen built on `ActivityScreen`, hoisting state above the layout branch.
+   - Step 4: Haze 1.x → 2.x across dialogs and sheets (`hazeSource` /
+     `hazeBlur` / `HazeInput.Sources` / `HazeBlurStyle`).
+   - Step 5: Verify theme cross-fades, cover-mode snapping, and the
+     `contentPadding` top/bottom contract above.
+
+---
+
+## Phase 4 — Implement (only after approval)
+
+- Keep every change compilable; no half-migrated states.
+- Update previews and tests alongside the code.
+- Prefer the Commons helper (`isAppBarExpandable`, `resolveLayoutType`,
+  `coverValue`) over re-deriving a breakpoint or form-factor check locally. The
+  old copy-pasted rule appeared in 18+ places; do not reintroduce it.
+
+---
+
+## Rules
+
+- Evidence over recall. Cite exact file paths and line numbers.
+- Stop at the end of Phase 3 for user approval before implementing.

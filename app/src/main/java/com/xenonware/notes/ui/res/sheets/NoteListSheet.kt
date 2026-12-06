@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import com.xenon.mylibrary.res.MenuItem
 import com.xenon.mylibrary.res.TopContentBar
+import com.xenon.mylibrary.theme.coverTokens
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.theme.LocalIsDarkTheme
 import com.xenonware.notes.ui.theme.XenonTheme
@@ -244,8 +245,10 @@ fun NoteListSheet(
             label = "backgroundColorState"
         )
         val bottomPadding = safeDrawingPaddingBottom + toolbarHeight + 16.dp
+        // Black editor surface in cover/black mode comes from the shared cover tokens.
         val backgroundColor =
-            if (isCoverModeActive || isBlackThemeActive) Color.Black else backgroundColorState
+            if (isCoverModeActive || isBlackThemeActive) coverTokens.contentBackgroundColor
+            else backgroundColorState
 
         Box(
             modifier = Modifier
