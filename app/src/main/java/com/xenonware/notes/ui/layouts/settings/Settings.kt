@@ -38,6 +38,7 @@ import com.xenon.mylibrary.res.DialogThemeSelection
 import com.xenon.mylibrary.res.DialogVersionNumber
 import com.xenon.mylibrary.res.ThemeSetting
 import com.xenon.mylibrary.theme.DeviceConfigProvider
+import com.xenon.mylibrary.theme.LayoutType
 import com.xenon.mylibrary.theme.LocalDeviceConfig
 import com.xenon.mylibrary.theme.coverValue
 import com.xenon.mylibrary.values.LargestPadding
@@ -47,7 +48,6 @@ import com.xenonware.notes.BuildConfig
 import com.xenonware.notes.R
 import com.xenonware.notes.presentation.sign_in.GoogleAuthUiClient
 import com.xenonware.notes.presentation.sign_in.SignInState
-import com.xenon.mylibrary.theme.LayoutType
 import com.xenonware.notes.viewmodel.SettingsViewModel
 import com.xenonware.notes.viewmodel.classes.SettingsItems
 import dev.chrisbanes.haze.HazeInput

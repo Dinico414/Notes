@@ -1,3 +1,5 @@
+@file:Suppress("DestructingShortFormNameMismatch")
+
 package com.xenonware.notes.viewmodel.classes
 
 import android.content.Intent

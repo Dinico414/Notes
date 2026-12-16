@@ -76,7 +76,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.MaterialTheme.typography
 import androidx.compose.material3.SnackbarHost
@@ -136,11 +135,13 @@ import com.xenon.mylibrary.res.SpannedModeFAB
 import com.xenon.mylibrary.res.ToolbarSlot
 import com.xenon.mylibrary.res.XenonDialog
 import com.xenon.mylibrary.res.XenonSnackbar
+import com.xenon.mylibrary.shouldUseVerticalToolbar
 import com.xenon.mylibrary.theme.DeviceConfigProvider
+import com.xenon.mylibrary.theme.LayoutType
 import com.xenon.mylibrary.theme.LocalCoverMode
-import com.xenon.mylibrary.theme.coverTokens
 import com.xenon.mylibrary.theme.LocalDeviceConfig
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
+import com.xenon.mylibrary.theme.coverTokens
 import com.xenon.mylibrary.values.ExtraLargePadding
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenon.mylibrary.values.LargestSpacing
@@ -180,7 +181,6 @@ import com.xenonware.notes.ui.theme.noteYellowDark
 import com.xenonware.notes.ui.theme.noteYellowLight
 import com.xenonware.notes.util.audio.GlobalAudioPlayer
 import com.xenonware.notes.util.text.fromRichTextJson
-import com.xenon.mylibrary.theme.LayoutType
 import com.xenonware.notes.viewmodel.NoteEditingViewModel
 import com.xenonware.notes.viewmodel.NotesLayoutType
 import com.xenonware.notes.viewmodel.NotesViewModel
@@ -198,13 +198,6 @@ import kotlin.time.Duration.Companion.milliseconds
 // Shared: edit routing
 // ============================================================================
 
-/**
- * Builds the `onEditItem` callback both presentations hand to the list/grid.
- *
- * This logic used to be inlined four times (cover-list, cover-grid, compact-list, compact-grid) —
- * roughly 100 lines each — and the copies had already started to drift. It lives here once now and
- * every call site just passes its state setters in.
- */
 internal fun noteEditHandler(
     viewModel: NotesViewModel,
     noteEditingViewModel: NoteEditingViewModel,
@@ -231,7 +224,6 @@ internal fun noteEditHandler(
     listItemsState.clear()
     setNextListItemId(0L)
 
-    // A list note stores its items as "[x] done"/"[ ] todo" lines in `description`.
     var nextId = 0L
     itemToEdit.description?.let { desc ->
         val parsedItems = desc.split("\n").mapNotNull { line ->
@@ -334,13 +326,13 @@ internal fun NotesUnsavedChangesDialog(
             onShowUnsavedChangesDialogChange(false)
             dismissAction()
         },
-        containerColor = MaterialTheme.colorScheme.errorContainer,
-        dismissIconButtonContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
-        dismissIconButtonContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(
+        containerColor = colorScheme.errorContainer,
+        dismissIconButtonContainerColor = colorScheme.error.copy(alpha = 0.15f),
+        dismissIconButtonContentColor = colorScheme.onErrorContainer.copy(
             alpha = 0.8f
         ),
-        confirmContainerColor = MaterialTheme.colorScheme.error,
-        confirmContentColor = MaterialTheme.colorScheme.onError,
+        confirmContainerColor = colorScheme.error,
+        confirmContentColor = colorScheme.onError,
         content = {
             Text(stringResource(R.string.warning_datalost))
         },
@@ -362,8 +354,6 @@ fun Notes(
     appSize: IntSize,
 ) {
     DeviceConfigProvider(appSize = appSize) {
-        // Cover mode is a state of this screen, not a separate layout. Everything below reads
-        // `isCoverMode` (and `LocalCoverMode` deeper in the tree) to switch presentation.
         val isCoverMode = LocalCoverMode.current
 
         // ============================================================================
@@ -479,10 +469,13 @@ fun Notes(
             (layoutType == LayoutType.MEDIUM || layoutType == LayoutType.EXPANDED) &&
                     (!deviceConfig.isSurfaceDuo || spannedCapable)
 
-        // Cover never pins/splits the drawer and never shows the rail, so both flags are forced
-        // off there (`ActivityScreen` still hosts the drawer for BOTH modes).
+
         val isSplitNavigation = !isCoverMode && spannedCapable && drawerState.isPinned
-        val useVerticalToolbar = !isCoverMode && isLandscape && !isSplitNavigation
+
+        val useVerticalToolbar = shouldUseVerticalToolbar(
+            isLandscapeWindow = isLandscape,
+            windowWidth = screenWidthDp.dp,
+        ) && !isCoverMode && !isSplitNavigation
 
 
         LaunchedEffect(showTextNoteCard, showListNoteCard, showAudioNoteCard, showSketchNoteCard) {
@@ -502,13 +495,6 @@ fun Notes(
         var showResizeValue by remember { mutableStateOf(false) }
         var resizeTimerKey by remember { mutableIntStateOf(0) }
         var showUnsavedChangesDialog by remember { mutableStateOf(false) }
-
-        // How much of the list the floating bar covers.
-        //
-        // The toolbar clearance is NOT read here: ActivityScreen folds it into the PaddingValues it
-        // passes to `content`, so `scaffoldPadding.calculateBottomPadding()` already includes it.
-        // Reading LocalBottomBarClearance again would double-count it.
-
 
         // ============================================================================
         // 11. ViewModel-derived / Layout Settings
@@ -627,8 +613,6 @@ fun Notes(
         }
 
         fun onListTextResizeClick() {
-            // Cover wired this to the list editor's font size; compact left it a no-op. Kept as the
-            // cover-only behaviour so nothing regresses there.
             if (isCoverMode) {
                 currentListSizeIndex = (currentListSizeIndex + 1) % listTextSizes.size
             }
