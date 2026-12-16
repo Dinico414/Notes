@@ -38,15 +38,18 @@ firebaseFirestore = "27.3.0"
 firebaseStorage = "23.0.1"
 
 voskAndroid = "0.3.75"
-xenonCommons = "4.0-rc5"
+xenonCommons = "4.0"
 #noinspection UnusedVersionCatalogEntry
 xenonUi = "4.0"
 
-# whisper.cpp native library. Bump this single line to upgrade the native code and
-# invalidate the on-device models. The Gradle `syncWhisperCpp` task checks out the
-# matching `v<version>` tag in app/src/main/cpp/whisper.cpp, and the value is passed
-# to CMake (-DWHISPER_CPP_VERSION) and to Kotlin (BuildConfig.WHISPER_CPP_VERSION).
-whisper = "1.9.5"
+
+#noinspection UnusedVersionCatalogEntry
+whisper = "1.9.6"
+# >>> whisper.cpp update check (managed by ./gradlew checkWhisperUpdates) >>>
+# Up to date (this build: v1.9.6).
+# <<< whisper.cpp update check <<<
+
+
 
 
 

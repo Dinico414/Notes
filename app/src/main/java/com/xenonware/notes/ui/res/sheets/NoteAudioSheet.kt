@@ -10,6 +10,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
@@ -59,6 +61,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -128,6 +131,8 @@ import com.xenonware.notes.util.audio.WhisperDownloadState
 import com.xenonware.notes.util.audio.WhisperModelDownloads
 import com.xenonware.notes.util.audio.WhisperModelManager
 import com.xenonware.notes.util.audio.WhisperModelType
+import com.xenonware.notes.util.audio.WhisperModelUpdate
+import com.xenonware.notes.util.audio.WhisperModelUpdates
 import com.xenonware.notes.util.audio.WhisperSpeechRecognitionManager
 import com.xenonware.notes.util.audio.loadTranscript
 import com.xenonware.notes.util.audio.saveTranscript
@@ -220,6 +225,28 @@ fun NoteAudioSheet(
     }
     var isModelReady by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+
+    // Upstream freshness of the Pro model. Cached and app-scoped, so re-opening the
+    // sheet never re-probes the host; see WhisperModelUpdates.
+    val modelUpdates by WhisperModelUpdates.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { WhisperModelUpdates.check(context) }
+
+    val baseModelUpdate = remember(modelUpdates, isProModelDownloaded, downloadState) {
+        modelManager.updateState(
+            WhisperModelType.BASE,
+            modelUpdates.remoteFor(WhisperModelType.BASE),
+        )
+    }
+    val hasBaseModelUpdate = baseModelUpdate is WhisperModelUpdate.Available
+    val baseUpdatedLabel = baseModelUpdate as? WhisperModelUpdate.Available
+
+    // Menu label: signals an available update without a second row in the dropdown.
+    val proModelMenuLabel = when {
+        isProModelDownloaded && hasBaseModelUpdate ->
+            "${WhisperModelType.BASE.displayName} · update available"
+        isProModelDownloaded -> WhisperModelType.BASE.displayName
+        else -> "${WhisperModelType.BASE.displayName} (${WhisperModelType.BASE.sizeLabel})"
+    }
 
     // Declared before the launcher because the launcher's callback invokes it.
     val startProDownloadAndService: () -> Unit = {
@@ -576,8 +603,8 @@ fun NoteAudioSheet(
             XenonDialog(
                 onDismissRequest = { showDownloadDialog = false },
                 properties = DialogProperties(usePlatformDefaultWidth = true),
-                title = "Download Pro Model",
-                confirmButtonText = "Download",
+                title = if (isProModelDownloaded) "Update Pro Model" else "Download Pro Model",
+                confirmButtonText = if (isProModelDownloaded) "Update" else "Download",
                 onConfirmButtonClick = {
                     showDownloadDialog = false
                     // Ask for notification permission first on API 33+, then start.
@@ -595,7 +622,20 @@ fun NoteAudioSheet(
                 },
                 content = {
                     Text(
-                        "The ${WhisperModelType.BASE.displayName} model provides better transcription accuracy but requires a ${WhisperModelType.BASE.sizeLabel} download. Do you want to proceed?",
+                        when {
+                            baseUpdatedLabel?.libraryBumped == true ->
+                                "whisper.cpp ${WhisperModelManager.WHISPER_VERSION} requires a " +
+                                    "matching model file. Updating re-downloads " +
+                                    "${WhisperModelType.BASE.sizeLabel}."
+                            isProModelDownloaded ->
+                                "Upstream published new weights for the " +
+                                    "${WhisperModelType.BASE.displayName} model. Updating " +
+                                    "re-downloads ${WhisperModelType.BASE.sizeLabel}."
+                            else ->
+                                "The ${WhisperModelType.BASE.displayName} model provides better " +
+                                    "transcription accuracy but requires a " +
+                                    "${WhisperModelType.BASE.sizeLabel} download. Do you want to proceed?"
+                        },
                         style = typography.bodyMedium,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -795,16 +835,17 @@ fun NoteAudioSheet(
                                         })
                                         DropdownMenuItem(text = {
                                             Text(
-                                                if (isProModelDownloaded) WhisperModelType.BASE.displayName
-                                                else "${WhisperModelType.BASE.displayName} (${WhisperModelType.BASE.sizeLabel})",
+                                                proModelMenuLabel,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }, onClick = {
                                             showModelMenu = false
-                                            if (isProModelDownloaded) {
+                                            if (isProModelDownloaded && !hasBaseModelUpdate) {
                                                 selectedModel = WhisperModelType.BASE
                                             } else if (!isDownloadingBase) {
+                                                // New install and update share the dialog,
+                                                // which words itself from the update state.
                                                 showDownloadDialog = true
                                             }
                                         }, leadingIcon = {
@@ -1024,10 +1065,9 @@ fun NoteAudioSheet(
                                                 )
                                             }
                                         }), MenuItem(
-                                            text = if (isProModelDownloaded) WhisperModelType.BASE.displayName
-                                            else "${WhisperModelType.BASE.displayName} (${WhisperModelType.BASE.sizeLabel})",
+                                            text = proModelMenuLabel,
                                             onClick = {
-                                                if (isProModelDownloaded) {
+                                                if (isProModelDownloaded && !hasBaseModelUpdate) {
                                                     selectedModel = WhisperModelType.BASE
                                                     showModelMenu = false
                                                 } else if (!isDownloadingBase) {
@@ -1085,6 +1125,28 @@ fun NoteAudioSheet(
                                 DownloadProgressCard(
                                     state = dl,
                                     onCancel = { WhisperModelDownloads.cancel() }
+                                )
+                            }
+
+                            // Pro model update prompt. Only shown once the model is already
+                            // installed and working, so it never competes with the first-run
+                            // download flow above.
+                            AnimatedVisibility(
+                                visible = isProModelDownloaded && hasBaseModelUpdate && !isDownloadingBase
+                            ) {
+                                Spacer(Modifier.height(8.dp))
+                                ModelUpdatePrompt(
+                                    update = baseUpdatedLabel,
+                                    onUpdate = { showDownloadDialog = true },
+                                    onDismiss = {
+                                        // The old file still transcribes fine, so allow
+                                        // the user to keep it and stop being prompted.
+                                        modelManager.deleteModel(WhisperModelType.BASE)
+                                        isProModelDownloaded = false
+                                        if (selectedModel == WhisperModelType.BASE) {
+                                            selectedModel = WhisperModelType.TINY
+                                        }
+                                    }
                                 )
                             }
 
@@ -1526,6 +1588,88 @@ fun formatDuration(millis: Long): String {
     val m = TimeUnit.MILLISECONDS.toMinutes(millis)
     val s = TimeUnit.MILLISECONDS.toSeconds(millis) % 60
     return String.format("%02d:%02d", m, s)
+}
+
+/**
+ * Compact "update available" card for an already-installed model.
+ *
+ * Deliberately separate from the download dialog: the installed model keeps working,
+ * so the prompt must be skippable. Explains *why* an update exists, because
+ * re-downloading ~148 MB needs a justification the user can evaluate.
+ */
+@Composable
+private fun ModelUpdatePrompt(
+    update: WhisperModelUpdate.Available?,
+    onUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (update == null) return
+
+    val reason = if (update.libraryBumped) {
+        "whisper.cpp ${update.targetVersion} needs a matching model file " +
+            "(installed: v${update.installedVersion ?: "?"})."
+    } else {
+        "Upstream published new weights under the same name."
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.NewReleases,
+                    contentDescription = null,
+                    tint = colorScheme.onTertiaryContainer,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(18.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "${WhisperModelType.BASE.displayName} model update available",
+                        style = typography.labelLarge,
+                        color = colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = "$reason Re-downloads ${WhisperModelType.BASE.sizeLabel}.",
+                        style = typography.labelSmall,
+                        color = colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Remove model instead",
+                    style = typography.labelSmall,
+                    color = colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+                FilledTonalButton(
+                    onClick = onUpdate,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(34.dp),
+                ) {
+                    Text("Update", style = typography.labelMedium)
+                }
+            }
+        }
+    }
 }
 
 /**

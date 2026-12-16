@@ -6,6 +6,8 @@ import com.xenonware.notes.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Base URL of the upstream ggml model repository.
@@ -144,6 +146,126 @@ class WhisperModelManager(private val context: Context) {
     fun isModelDownloaded(type: WhisperModelType): Boolean =
         getModelFile(type).let { it.exists() && it.length() > 0 }
 
+    // ── Update detection ────────────────────────────────────────────────────
+
+    /**
+     * Asks the model host what it is currently serving for [type].
+     *
+     * A `HEAD` request only: the point is the `ETag`, not the 148 MB body. Returns
+     * `null` when the model is bundled in the APK or when the host is unreachable.
+     */
+    suspend fun fetchRemoteModelInfo(type: WhisperModelType): RemoteModelInfo? {
+        if (type.isBundled) return null
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val connection =
+                    (URL(type.downloadUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "HEAD"
+                        connectTimeout = 10_000
+                        readTimeout = 10_000
+                        instanceFollowRedirects = true
+                    }
+                connection.connect()
+
+                val code = connection.responseCode
+                if (code != HttpURLConnection.HTTP_OK) {
+                    Log.w(TAG, "HEAD ${type.downloadUrl} -> HTTP $code")
+                    connection.disconnect()
+                    return@withContext null
+                }
+
+                val info = RemoteModelInfo(
+                    eTag = connection.getHeaderField("ETag")?.trim('"'),
+                    contentLength = connection.contentLengthLong
+                        .takeIf { it > 0 }
+                        ?: type.approximateBytes,
+                )
+                connection.disconnect()
+
+                Log.i(TAG, "Remote ${type.baseName}: etag=${info.eTag}, bytes=${info.contentLength}")
+                info
+            } catch (e: Exception) {
+                Log.w(TAG, "Remote probe failed for ${type.baseName}", e)
+                null
+            }
+        }
+    }
+
+    /**
+     * Decides what the UI should offer for [type].
+     *
+     * Two independent reasons to prompt for an update:
+     *  1. **Library bump** — a file of an older whisper.cpp version is on disk.
+     *     ggml weights are version-coupled, so the old file must be replaced.
+     *  2. **Upstream refresh** — the same version-stamped file is current, but the
+     *     host now serves different bytes (new ETag). In-place weight fixes published
+     *     under the stable `ggml-base.bin` name are caught here and nowhere else.
+     *
+     * [remote] is passed in rather than fetched so this stays a pure function and the
+     * caller can share one network result across the whole UI.
+     */
+    fun updateState(
+        type: WhisperModelType,
+        remote: RemoteModelInfo?,
+    ): WhisperModelUpdate {
+        if (!isModelDownloaded(type)) {
+            return if (isModelOutdated(type)) {
+                // An older stamped file is on disk: installed, but stale.
+                WhisperModelUpdate.Available(
+                    installedVersion = installedVersion(type),
+                    targetVersion = WHISPER_VERSION,
+                    libraryBumped = true,
+                    remoteChanged = false,
+                )
+            } else {
+                WhisperModelUpdate.NotInstalled
+            }
+        }
+
+        val installed = installedVersion(type)
+        val libraryBumped = installed != null && WhisperVersion.isNewer(WHISPER_VERSION, installed)
+        // Unknown remote identity is never treated as a change.
+        val remoteChanged = remote?.differsFrom(readRemoteStamp(type)) ?: false
+
+        return if (libraryBumped || remoteChanged) {
+            WhisperModelUpdate.Available(
+                installedVersion = installed,
+                targetVersion = WHISPER_VERSION,
+                libraryBumped = libraryBumped,
+                remoteChanged = remoteChanged && !libraryBumped,
+            )
+        } else {
+            WhisperModelUpdate.UpToDate
+        }
+    }
+
+    /**
+     * Records the upstream identity of the file just downloaded, so the next launch
+     * does not immediately report the freshly installed model as "changed".
+     */
+    fun writeRemoteStamp(type: WhisperModelType, info: RemoteModelInfo?) {
+        val file = remoteStampFile(type)
+        if (info?.eTag == null) {
+            file.delete()
+            return
+        }
+        runCatching { file.writeText(info.eTag) }
+            .onFailure { Log.w(TAG, "Could not persist remote stamp for ${type.baseName}", it) }
+    }
+
+    /** Upstream identity recorded alongside the installed file, if any. */
+    fun readRemoteStamp(type: WhisperModelType): RemoteModelInfo? {
+        val file = remoteStampFile(type)
+        if (!file.isFile) return null
+        val tag = runCatching { file.readText().trim() }.getOrNull()
+        if (tag.isNullOrBlank()) return null
+        return RemoteModelInfo(eTag = tag, contentLength = type.approximateBytes)
+    }
+
+    private fun remoteStampFile(type: WhisperModelType): File =
+        File(modelsDir, "${type.fileName(WHISPER_VERSION)}.etag")
+
     /**
      * Deletes superseded versions of [type], keeping only the current one.
      * Called **after** the new file is in place so a failed refresh never leaves
@@ -156,6 +278,8 @@ class WhisperModelManager(private val context: Context) {
             .forEach { stale ->
                 Log.i(TAG, "Pruning stale model ${stale.name}")
                 stale.delete()
+                // Its recorded upstream identity is meaningless once the file is gone.
+                File(modelsDir, "${stale.name}.etag").delete()
             }
     }
 
@@ -240,19 +364,27 @@ class WhisperModelManager(private val context: Context) {
         try {
             Log.i(TAG, "Starting Base model download for whisper $WHISPER_VERSION: $url")
 
-            val connection =
-                (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
-                    .apply {
-                        connectTimeout = 30_000
-                        readTimeout = 120_000
-                        instanceFollowRedirects = true
-                    }
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 30_000
+                readTimeout = 120_000
+                instanceFollowRedirects = true
+            }
             connection.connect()
 
-            if (connection.responseCode != java.net.HttpURLConnection.HTTP_OK) {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 Log.e(TAG, "HTTP ${connection.responseCode}")
+                connection.disconnect()
                 return@withContext false
             }
+
+            // Captured now, while the connection is open, so the freshly installed
+            // model is not immediately reported as "upstream changed" afterwards.
+            val servedInfo = RemoteModelInfo(
+                eTag = connection.getHeaderField("ETag")?.trim('"'),
+                contentLength = connection.contentLengthLong
+                    .takeIf { it > 0 }
+                    ?: type.approximateBytes,
+            )
 
             val totalBytes = connection.contentLengthLong
                 .takeIf { it > 0 } ?: type.approximateBytes
@@ -274,8 +406,12 @@ class WhisperModelManager(private val context: Context) {
             val renamed = tempFile.renameTo(targetFile)
             Log.i(TAG, "Base model ready (renamed=$renamed)")
 
-            // Only discard the previous version once the new one is usable.
-            if (renamed) pruneOldVersions(type)
+            if (renamed) {
+                // Record what we just fetched, then discard the previous version once
+                // the new one is verified to be in place.
+                writeRemoteStamp(type, servedInfo)
+                pruneOldVersions(type)
+            }
             renamed
         } catch (e: Exception) {
             Log.e(TAG, "Base model download failed", e)
@@ -288,5 +424,11 @@ class WhisperModelManager(private val context: Context) {
         // Remove every version, including stale ones left behind by a bump.
         installedVersions(type).forEach { it.delete() }
         getModelFile(type).delete()
+        // Drop the recorded upstream identity too, otherwise a re-download would
+        // look like a no-op update on the next launch.
+        remoteStampFile(type).delete()
+        modelsDir.listFiles { f: File ->
+            f.isFile && f.name.startsWith("${type.baseName}-") && f.name.endsWith(".etag")
+        }?.forEach { it.delete() }
     }
 }
