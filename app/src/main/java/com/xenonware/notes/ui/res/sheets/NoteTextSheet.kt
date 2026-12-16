@@ -74,6 +74,7 @@ import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import com.xenon.mylibrary.res.MenuItem
 import com.xenon.mylibrary.res.TopContentBar
 import com.xenon.mylibrary.theme.coverTokens
+import com.xenon.mylibrary.values.LargestPadding
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.theme.LocalIsDarkTheme
 import com.xenonware.notes.ui.theme.XenonTheme
@@ -433,8 +434,8 @@ fun NoteTextSheet(
             }
         val safeDrawingPaddingEnd = WindowInsets.safeDrawing.only(WindowInsetsSides.End).asPaddingValues().calculateEndPadding(layoutDirection)
 
-        val adaptivePaddingStart = if (safeDrawingPaddingStart <= 16.dp) 16.dp-safeDrawingPaddingStart else safeDrawingPaddingStart
-        val adaptivePaddingEnd = if (safeDrawingPaddingEnd <= 16.dp) 16.dp-safeDrawingPaddingEnd else safeDrawingPaddingEnd
+        val adaptivePaddingStart = LargestPadding + safeDrawingPaddingStart
+        val adaptivePaddingEnd = LargestPadding + safeDrawingPaddingEnd
 
         val safeDrawingPaddingBottom = if (WindowInsets.ime.asPaddingValues().calculateBottomPadding() > WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()) {
             WindowInsets.ime.asPaddingValues().calculateBottomPadding()

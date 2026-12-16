@@ -16,7 +16,7 @@ what you remember of the old API, the name below wins.
 
 ## Phase 1 — Establish what changed in commons 3.x → 4.x (Reference Architecture)
 
-Commons 4.x and the accompanying app refactor established four pillars.
+Commons 4.x and the accompanying app refactor established five pillars.
 
 ### 1. Centralized cover & adaptive tokens
 
@@ -36,10 +36,68 @@ Commons 4.x and the accompanying app refactor established four pillars.
   are `< 320dp SMALL`, `< 600dp COMPACT`, `< 840dp MEDIUM`, else `EXPANDED`;
   `coverTheme = true` short-circuits to `COVER`. `dimensionForLayout` is the
   *shorter* edge, i.e. width in portrait and height in landscape.
-- `isAppBarExpandable(layoutType, isLandscape, isCompactDevice, appHeight,
-  minExpandedHeight = AppBarExpandableMinHeight)` — cover and small never
-  expand; compact only in portrait, off a narrow form factor, and only above
-  `minExpandedHeight` (460dp); medium and expanded always expand.
+
+#### App-bar expandability
+
+Live in the same file, next to `LayoutType`:
+
+```kotlin
+const val AppBarExpandedHeightFraction = 0.3f
+val AppBarCollapsedHeight = HugerSpacing          // 64.dp
+val AppBarMinExpandedReveal = 124.dp
+
+fun isAppBarExpandable(
+    windowHeightDp: Dp,
+    verticalInsetsDp: Dp = 0.dp,
+): Boolean {
+    val available = (windowHeightDp - verticalInsetsDp).coerceAtLeast(0.dp)
+    val expanded = available * AppBarExpandedHeightFraction
+    return (expanded - AppBarCollapsedHeight) >= AppBarMinExpandedReveal
+}
+
+@Composable
+fun rememberVerticalSystemInsets(): Dp {          // safeDrawing top + bottom
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    return insets.calculateTopPadding() + insets.calculateBottomPadding()
+}
+
+@Composable
+fun rememberIsAppBarExpandable(
+    windowHeightDp: Dp = LocalConfiguration.current.screenHeightDp.dp,
+): Boolean = isAppBarExpandable(
+    windowHeightDp = windowHeightDp,
+    verticalInsetsDp = rememberVerticalSystemInsets(),
+)
+```
+
+The bar is decided by **the room it actually gets**, not by a layout bucket:
+the expanded height is 30% of the height left after system insets, and it only
+expands if revealing it beats the collapsed height by at least 124dp. Break-even
+is `0.3 * available - 64.dp >= 124.dp`, i.e. **available height >= ~627dp** — a
+640dp phone expands, a 500dp split-screen window does not.
+
+Usage rules:
+
+- **Call `rememberIsAppBarExpandable()` — one line, no arguments.** It already
+  reads `LocalConfiguration` and the live safe-drawing insets. Pass
+  `windowHeightDp` only when a preview needs a fixed height.
+- The **old 5-argument signature is gone**: `isAppBarExpandable(layoutType,
+  isLandscape, isCompactDevice, appHeight, minExpandedHeight)`. Calling it is a
+  hard compile error, not a deprecation. Any `isCompactDevice` /
+  `isCommunicator` / `isMindOne` check that existed to feed it must be deleted
+  too — it has no consumer left.
+- Delete the now-unused `layoutType: LayoutType` and `isLandscape: Boolean`
+  parameters from screen signatures (`Settings(...)`, `DevSettings(...)`),
+  their call sites, and their imports. The expand decision no longer depends
+  on them; leaving them threaded through is dead weight that invites the next
+  contributor to re-add a form-factor check.
+- Because it is a real measurement, it follows multi-window resizing,
+  split-screen and status-bar changes for free. **Never re-add a
+  `LayoutType`/form-factor predicate next to it.**
+- `coverValue(...)` is *not* needed: cover screens pass
+  `allowDrawerPinning = false` and the bar simply never has room to expand, so
+  the numeric rule already returns `false`. Conversely `expandableCover = false`
+  stays available as an explicit belt-and-braces clamp.
 
 `ScreenEnvironment(themePreference, coverTheme, blackedOutModeEnabled,
 useDynamicColor, coverTokens, content)` resolves the layout type, picks the
@@ -153,6 +211,73 @@ the two can never be half-faded relative to each other.
 - **No `recreate()`**: activities hold theme preferences in Compose state
   (`mutableStateOf`) and update them reactively, rather than restarting.
 
+### 5. Settings surfaces: exactly one padding owner
+
+Two very different insets meet in a settings screen. They are separate axes and
+must not be conflated:
+
+| Inset | Owner | Source |
+|---|---|---|
+| Screen gutter — start/end/top/bottom around the **whole list** | the **screen** (`Settings`, `DevSettings`) | `coverValue(LargestPadding, NoSpacing)` etc. |
+| Vertical space **between groups** of tiles | the **items** composable, via `Arrangement.spacedBy(outerGroupSpacing)` | `LocalSettingsDefaults.current.resolved()` |
+| Space **between tiles inside a group** | `SettingsGroup` itself | `innerGroupSpacing` |
+
+The rule: **`SettingsItems` / `DevSettingsItems` add no padding of their own.**
+No `Modifier.padding(...)`, no `contentPadding`, no hand-rolled start/end
+values. They take a `modifier` and a `Column` with `spacedBy(outerGroupSpacing)`
+and nothing else. The screen is the single place that knows the cover-vs-compact
+numbers, and it already applies them to the Column that hosts the list.
+
+```kotlin
+// screen — the ONLY place that pads
+content = { contentPadding ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = contentHorizontalPadding,
+                end = contentHorizontalPadding,
+                top = contentTopPadding,                 // bar top is already applied upstream
+                bottom = max(
+                    contentPadding.calculateBottomPadding(),
+                    contentBottomPadding,
+                ),
+            )
+    ) {
+        SettingsItems(...)                               // adds no padding
+    }
+}
+
+// items — spacing only, never padding
+Column(
+    modifier = Modifier.fillMaxWidth(),                  // no .padding(...)
+    verticalArrangement = Arrangement.spacedBy(outerGroupSpacing),
+) {
+    SettingsGroup { item { /* … */ } }
+}
+```
+
+Notes:
+
+- **Regression to avoid:** a `DevSettingsItems` once shipped with its own
+  `padding()` in addition to the screen's, so dev settings rendered double
+  gutter and the first tile sat visibly below the app bar while `SettingsItems`
+  looked correct. If one of the two screens looks double-padded, delete the
+  padding **inside the items composable** — never the screen's.
+- Keep the items composable's `spacedBy(outerGroupSpacing)`. That is not
+  "spacing that belongs on the screen": the screen owns the outer edge, the
+  items Column owns inter-group rhythm. Removing it collapses the groups into
+  each other.
+- Cover needs no branch in the items: `coverValue(...)` on the screen plus
+  `SettingsDefaults.resolved()` in the items already yield the cover numbers
+  (`outerGroupSpacingCover = MediumSpacing`, tile padding `MediumPadding`, …).
+- Use `max(contentPadding.calculateBottomPadding(), contentBottomPadding)` (or
+  `+`) for the bottom — a bottom bar or navigation bar can exceed the value you
+  would pick by hand. Import `androidx.compose.ui.unit.max` for `Dp`.
+
+---
+
 ### Toolchain baseline (from Commons `build.gradle.kts`)
 
 | Setting | Value |
@@ -193,7 +318,7 @@ Do not assume `recreate()`-era SDK levels; AGP 9 and Java 21 are required.
 ```kotlin
 ActivityScreen(
     titleText = stringResource(id = R.string.app_name),
-    expandable = isAppBarExpandable,          // Boolean, default true
+    expandable = isAppBarExpandable,          // Boolean, default true — pass rememberIsAppBarExpandable()
     expandableCover = false,                  // default false — cover never expands
     drawerState = drawerState,                // AdaptiveDrawerState
     drawerMode = null,                        // DrawerMode? — null lets it resolve
@@ -238,6 +363,11 @@ the content pane and pushes centred empty states visibly below centre. For
 scroll containers the top inset becomes `contentPadding = PaddingValues(top = …,
 bottom = contentPadding.calculateBottomPadding())`; for a centred empty state,
 bottom padding only.
+
+This is the *first* of the two double-padding bugs this migration keeps
+re-introducing. The second is padding inside the item lists — see pillar 5
+above: `SettingsItems` / `DevSettingsItems` must contribute zero padding, and
+the screen must contribute all of it.
 
 **Haze 2.x backdrop blur** (see the `AdaptiveDrawer` snippet in Phase 1 for the
 canonical form):
@@ -285,6 +415,15 @@ scrim gated on progress being above zero.
      `hazeBlur` / `HazeInput.Sources` / `HazeBlurStyle`).
    - Step 5: Verify theme cross-fades, cover-mode snapping, and the
      `contentPadding` top/bottom contract above.
+   - Step 6: Normalize the settings surfaces. `Settings` and `DevSettings` own
+     **all** padding; `SettingsItems` and `DevSettingsItems` own **only**
+     `Arrangement.spacedBy(outerGroupSpacing)`. Strip any `padding()` found in
+     the items composables and diff the two screens side by side — they must
+     indent identically.
+   - Step 7: Normalize app-bar expandability. Every screen calls
+     `rememberIsAppBarExpandable()` with no arguments; the old
+     `layoutType`/`isLandscape`/`isCompactDevice` parameters are removed from
+     screen and activity signatures along with their imports and call sites.
 
 ---
 
@@ -292,9 +431,17 @@ scrim gated on progress being above zero.
 
 - Keep every change compilable; no half-migrated states.
 - Update previews and tests alongside the code.
-- Prefer the Commons helper (`isAppBarExpandable`, `resolveLayoutType`,
-  `coverValue`) over re-deriving a breakpoint or form-factor check locally. The
-  old copy-pasted rule appeared in 18+ places; do not reintroduce it.
+- Prefer the Commons helper (`rememberIsAppBarExpandable`, `resolveLayoutType`,
+  `coverValue`, `SettingsDefaults.resolved()`) over re-deriving a breakpoint or
+  form-factor check locally. The old copy-pasted expand rule appeared in 18+
+  places; do not reintroduce it, and do not "improve" it with a layout bucket
+  check.
+- One padding owner per screen. Screen pads, items space. A list that ships its
+  own padding is a bug — even if it happens to look right on the device you are
+  testing on.
+- No parameter that exists only to be forwarded. If `layoutType` and
+  `isLandscape` are no longer read, delete them from the signature instead of
+  keeping them "for symmetry" with the sibling app.
 
 ---
 

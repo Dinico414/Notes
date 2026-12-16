@@ -38,8 +38,6 @@ import com.xenon.mylibrary.res.DialogThemeSelection
 import com.xenon.mylibrary.res.DialogVersionNumber
 import com.xenon.mylibrary.res.ThemeSetting
 import com.xenon.mylibrary.theme.DeviceConfigProvider
-import com.xenon.mylibrary.theme.LayoutType
-import com.xenon.mylibrary.theme.LocalDeviceConfig
 import com.xenon.mylibrary.theme.coverValue
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenon.mylibrary.values.MediumPadding
@@ -60,8 +58,6 @@ import dev.chrisbanes.haze.rememberHazeState
 fun Settings(
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel,
-    layoutType: LayoutType,
-    isLandscape: Boolean,
     onNavigateToDeveloperOptions: () -> Unit,
     state: SignInState,
     onSignInClick: () -> Unit,
@@ -108,22 +104,14 @@ fun Settings(
         }
 
         val configuration = LocalConfiguration.current
-        val isCompact =
-            LocalDeviceConfig.current.isCommunicator || LocalDeviceConfig.current.isMindOne
         val appHeight = configuration.screenHeightDp.dp
 
-        // The expand rule is shared so every Xenon app agrees on it.
-        val isAppBarExpandable = com.xenon.mylibrary.theme.isAppBarExpandable(
-            layoutType = layoutType,
-            isLandscape = isLandscape,
-            isCompactDevice = isCompact,
-            appHeight = appHeight,
+        val isAppBarExpandable = com.xenon.mylibrary.theme.rememberIsAppBarExpandable(
+            windowHeightDp = appHeight,
         )
 
         val hazeState = rememberHazeState()
 
-        // Cover mode used to get its own screen with hand-rolled padding; these two values are the
-        // only difference left, so they travel through `coverValue` instead of a second file.
         val contentHorizontalPadding = coverValue(LargestPadding, NoSpacing)
         val contentTopPadding = coverValue(LargestPadding, MediumPadding)
         val contentBottomPadding = coverValue(LargestPadding, MediumPadding)
@@ -176,9 +164,6 @@ fun Settings(
                 }
             })
 
-        // A single scrim for whichever dialog is open. It fades in and out on its own clock
-        // rather than appearing/disappearing with each dialog, so the blur ramps instead of
-        // popping. One scrim also means the haze never stacks when dialogs swap.
         val isAnyDialogOpen = showThemeDialog || showCoverSelectionDialog || showClearDataDialog ||
                 showResetSettingsDialog || showLanguageDialog || showVersionDialog || showSignOutDialog
 

@@ -53,8 +53,6 @@ class DevSettingsActivity : ComponentActivity() {
                 DevSettings(
                     onNavigateBack = { finish() },
                     viewModel = devSettingsViewModel,
-                    isLandscape = isLandscape,
-                    layoutType = layoutType,
                     appSize = currentContainerSize
                 )
             }

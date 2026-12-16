@@ -103,6 +103,7 @@ import com.xenon.mylibrary.res.XenonDialog
 import com.xenon.mylibrary.res.XenonDropDown
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
 import com.xenon.mylibrary.theme.coverTokens
+import com.xenon.mylibrary.values.LargestPadding
 import com.xenonware.notes.service.WhisperDownloadService
 import com.xenonware.notes.ui.res.LabelSelectionDialog
 import com.xenonware.notes.ui.res.TranscriptDisplay
@@ -667,11 +668,8 @@ fun NoteAudioSheet(
         val safeDrawingPaddingEnd =
             WindowInsets.safeDrawing.only(WindowInsetsSides.End).asPaddingValues()
                 .calculateEndPadding(layoutDirection)
-        val adaptivePaddingStart =
-            if (safeDrawingPaddingStart <= 16.dp) 16.dp - safeDrawingPaddingStart
-            else safeDrawingPaddingStart
-        val adaptivePaddingEnd = if (safeDrawingPaddingEnd <= 16.dp) 16.dp - safeDrawingPaddingEnd
-        else safeDrawingPaddingEnd
+        val adaptivePaddingStart = LargestPadding + safeDrawingPaddingStart
+        val adaptivePaddingEnd = LargestPadding + safeDrawingPaddingEnd
 
         Box(
             modifier = Modifier

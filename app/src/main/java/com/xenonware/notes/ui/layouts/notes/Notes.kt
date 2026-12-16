@@ -142,6 +142,7 @@ import com.xenon.mylibrary.theme.LocalCoverMode
 import com.xenon.mylibrary.theme.LocalDeviceConfig
 import com.xenon.mylibrary.theme.QuicksandTitleVariable
 import com.xenon.mylibrary.theme.coverTokens
+import com.xenon.mylibrary.theme.rememberIsAppBarExpandable
 import com.xenon.mylibrary.values.ExtraLargePadding
 import com.xenon.mylibrary.values.LargestPadding
 import com.xenon.mylibrary.values.LargestSpacing
@@ -368,16 +369,9 @@ fun Notes(
         val density = LocalDensity.current
         val screenWidthDp = with(density) { appSize.width.toDp() }.value.toInt()
         val configuration = LocalConfiguration.current
-        val isCompact = LocalDeviceConfig.current.isCommunicator || LocalDeviceConfig.current.isMindOne
         val appHeight = configuration.screenHeightDp.dp
 
-        // The expand rule is shared so every Xenon app agrees on it.
-        val isAppBarExpandable = com.xenon.mylibrary.theme.isAppBarExpandable(
-            layoutType = layoutType,
-            isLandscape = isLandscape,
-            isCompactDevice = isCompact,
-            appHeight = appHeight,
-        )
+        val isAppBarExpandable = rememberIsAppBarExpandable(windowHeightDp = appHeight)
 
         // ============================================================================
         // 2. Persistence / State Saver Helpers
@@ -1359,9 +1353,6 @@ fun Notes(
                         currentSearchQuery = currentSearchQuery,
                         onSearchQueryChanged = { viewModel.setSearchQuery(it) },
                         lazyListState = lazyListState,
-                        // Cover's bar never expands (`isAppBarExpandable` is false for
-                        // `LayoutType.COVER`), so it gated scrolling on the sheet instead - that is
-                        // the only cover-only behaviour here, kept as-is.
                         allowToolbarScrollBehavior =
                             if (isCoverMode) !isAnyNoteSheetOpen else !isAppBarExpandable,
                         selectedNoteIds = selectedNoteIds.toList(),
@@ -1371,7 +1362,6 @@ fun Notes(
                         onIsSearchActiveChange = { isSearchActive = it },
                         defaultContent = commonToolbarProps,
                         onAddModeToggle = onAddModeToggle,
-                        // Cover tinted the bar with the selection accent; compact dims the surface.
                         isSelectedColor = if (isCoverMode) {
                             extendedMaterialColorScheme.inverseErrorContainer
                         } else {
