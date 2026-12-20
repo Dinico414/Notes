@@ -6,7 +6,7 @@ coilCompose = "2.7.0"
 composeBom = "2026.12.00"
 firebaseAuthKtx = "23.2.1"
 firebaseDatabaseKtx = "21.0.0"
-haze = "2.2.0"
+haze = "2.3.0"
 kotlin = "2.5.0"
 coreKtx = "1.20.0"
 junit = "4.13.2"
@@ -14,7 +14,7 @@ junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 kotlinxSerializationJson = "1.13.0"
 lifecycleRuntimeKtx = "2.11.1"
-activityCompose = "1.13.0"
+activityCompose = "1.13.1"
 material3WindowSizeClass = "1.5.0"
 materialIconsExtended = "1.7.8"
 mathparserOrgMxparser = "6.2.0"
@@ -40,7 +40,7 @@ firebaseStorage = "23.0.1"
 voskAndroid = "0.3.75"
 xenonCommons = "4.0"
 #noinspection UnusedVersionCatalogEntry
-xenonUi = "4.0"
+xenonUi = "4.1"
 
 
 #noinspection UnusedVersionCatalogEntry
@@ -48,6 +48,7 @@ whisper = "1.9.6"
 # >>> whisper.cpp update check (managed by ./gradlew checkWhisperUpdates) >>>
 # Up to date (this build: v1.9.6).
 # <<< whisper.cpp update check <<<
+
 
 
 

@@ -73,4 +73,19 @@ val todoPath = providers.gradleProperty("todoPath")
 if (includeTodoLocally) {
     includeBuild(todoPath)
 }
- 
+
+// ── XenonStore in the same IDE window ────────────────────────────────────────────────
+// Included WITHOUT any dependencySubstitution: it is a second application, not a library, so it
+// contributes nothing to this build's dependency graph. Including it here is purely so its sources
+// show up in this window alongside Notes and Xenon-Commons for synchronised editing.
+//
+// Like the Commons toggle, this is property-driven so it can be switched off without editing code.
+val includeStoreLocally = providers.gradleProperty("includeStoreLocally")
+    .map(String::toBoolean)
+    .getOrElse(false)
+val storePath = providers.gradleProperty("storePath")
+    .getOrElse("C:/Users/nicob/AndroidStudioProjects/XenonStoreCompose")
+
+if (includeStoreLocally) {
+    includeBuild(storePath)
+}

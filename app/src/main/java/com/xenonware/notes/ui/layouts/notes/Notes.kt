@@ -1286,8 +1286,6 @@ fun Notes(
             }
         }
 
-        // One handler for both the list and the grid branch. It used to be inlined at each call
-        // site, which is how the copies drifted apart.
         val onEditItem: (NotesItems) -> Unit = noteEditHandler(
             viewModel = viewModel,
             noteEditingViewModel = noteEditingViewModel,
@@ -1934,10 +1932,6 @@ fun Notes(
                     }
                 }
             }
-
-            // No `Scaffold` here: nothing read its padding. The floating toolbar's height already
-            // reaches the list through the PaddingValues `ActivityScreen` hands to `content`, so a
-            // Scaffold would only add a second, unused inset source.
             run {
                 val state by signInViewModel.state.collectAsStateWithLifecycle()
                 val userData = googleAuthUiClient.getSignedInUser()
@@ -1981,8 +1975,6 @@ fun Notes(
                     actions = {},
                     isLargeScreenLayout = isLargeScreen,
                     drawerState = drawerState,
-                    // Cover collapses the drawer to overlay-only semantics: no pinning, no
-                    // spanned split, no disabled navigation tap.
                     isSpannedMode = !isCoverMode && spannedCapable,
                     isNavigationTapDisabled = !isCoverMode && isSplitNavigation,
                     allowDrawerPinning = !isCoverMode &&
@@ -2010,21 +2002,8 @@ fun Notes(
                             mode = mode
                         )
                     },
-
-                    // The parameter is `paddingValuesFromAppBar`, renamed locally because
-                    // ActivityScreen now folds the floating toolbar's clearance into its bottom
-                    // value. That is the only thing that reserves room for the bar / landscape
-                    // search field, so it MUST be threaded through to the scroll content - an
-                    // unparameterised `content = { ... }` silently dropped it and the toolbar
-                    // overlapped the last note.
                     content = { contentPadding ->
                         Box(Modifier.fillMaxSize()) {
-                            // No end reserve for the landscape rail: ActivityScreen lays the rail out
-                            // as a *sibling* of this content column (`Row { Column(weight=1f);
-                            // Box(width = railWidth) }`), so the content box already ends before the
-                            // rail begins. Adding rail width here double-counted it and left a gap.
-                            // Cover spans edge to edge: its horizontal gutter collapses to the
-                            // shared cover token instead of the compact screen's LargestSpacing.
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -2032,37 +2011,42 @@ fun Notes(
                                         horizontal = if (isCoverMode) coverTokens.contentHorizontalPadding else LargestSpacing
                                     )
                             ) {
+                                val emptyStatePadding = Modifier.padding(
+                                    bottom = contentPadding.calculateBottomPadding(),
+                                )
+
                                 if (noteItemsWithHeaders.isEmpty() && currentSearchQuery.isBlank()) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            // Vertical only: an empty state centres itself, so
-                                            // any horizontal component would push it sideways.
-                                            //
-                                            // Bottom only: `ActivityScreen` already applies the
-                                            // app-bar top inset to the Column this Box sits in, and
-                                            // `contentPadding.top` is that same value - adding it
-                                            // again reserved phantom space above the text and pushed
-                                            // it below centre. The bottom value is still needed, it
-                                            // is the toolbar clearance this Box has to stay above.
-                                            .padding(
-                                                bottom = contentPadding.calculateBottomPadding(),
-                                            )
-                                            .fillMaxWidth(), contentAlignment = Alignment.Center
+                                            .fillMaxSize()
+                                            .then(emptyStatePadding),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.no_notes_message),
-                                            fontFamily = QuicksandTitleVariable,
-                                            style = typography.titleLarge
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.note_stack_add),
+                                                contentDescription = null,
+                                                tint = colorScheme.onSurface,
+                                                modifier = Modifier.size(80.dp)
+                                            )
+
+                                            Spacer(Modifier.height(8.dp))
+
+                                            Text(
+                                                text = stringResource(R.string.no_notes_message),
+                                                fontFamily = QuicksandTitleVariable,
+                                                style = typography.titleLarge.copy(
+                                                    fontSize = typography.titleLarge.fontSize * 1.1f
+                                                ),
+                                            )
+                                        }
                                     }
                                 } else if (noteItemsWithHeaders.isEmpty() && currentSearchQuery.isNotBlank()) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            // Vertical only, matching the empty state above - and
-                                            // bottom only for the same reason: the app-bar top inset
-                                            // is already applied by `ActivityScreen`.
                                             .padding(
                                                 bottom = contentPadding.calculateBottomPadding(),
                                             )
@@ -2082,19 +2066,6 @@ fun Notes(
                                                 modifier = Modifier.weight(1f),
                                                 contentPadding = PaddingValues(
                                                     top = ExtraLargePadding,
-                                                    // Reserved on the *scroll content*, not as
-                                                    // padding on the container: a container pad
-                                                    // shrinks the content pane and the exposed
-                                                    // surface reads as a solid bar above the
-                                                    // toolbar. Here it just becomes scrollable
-                                                    // empty space, exactly like the list's other
-                                                    // end padding.
-                                                    //
-                                                    // `contentPadding` comes from ActivityScreen and
-                                                    // its bottom value is already the full bottom
-                                                    // inset: safe-drawing plus the bar plus its own
-                                                    // breathing room. Adding anything here just
-                                                    // stacks more empty space under the last note.
                                                     bottom = contentPadding.calculateBottomPadding()
                                                 )
                                             ) {
@@ -2176,9 +2147,6 @@ fun Notes(
                                                 modifier = Modifier.weight(1f),
                                                 contentPadding = PaddingValues(
                                                     top = ExtraLargePadding,
-                                                    // Matches the list branch: the grid scrolls under
-                                                    // the floating toolbar too, and `contentPadding`
-                                                    // already carries the complete bottom inset.
                                                     bottom = contentPadding.calculateBottomPadding()
                                                 ),
                                                 horizontalArrangement = Arrangement.spacedBy(
