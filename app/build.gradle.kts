@@ -1,4 +1,4 @@
-@file:Suppress("UnstableApiUsage")
+@file:Suppress("UnstableApiUsage", "AvoidDuplicateDependencies")
 
 import com.android.build.api.dsl.ApplicationExtension
 import java.net.URI
@@ -442,24 +442,17 @@ configure<ApplicationExtension> {
 
 dependencies {
     implementation(libs.xenon.commons)
-    implementation(libs.reorderable)
-    implementation(libs.androidx.material3.window.size.class1.android)
-    implementation(libs.androidx.material3.adaptive)
     implementation(libs.firebase.auth)
-    implementation(libs.firebase.database.ktx)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
-    implementation(libs.firebase.database)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
-    implementation(libs.androidx.compose.ui.graphics)
 
     implementation(platform(libs.androidx.compose.bom))
 
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
-    implementation(libs.androidx.animation.graphics)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.accompanist.systemuicontroller)
     implementation(libs.androidx.core.ktx)
@@ -467,26 +460,22 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.ui)
     implementation(libs.androidx.appcompat)
-    implementation(libs.mathparser.org.mxparser)
     implementation(libs.ui.graphics)
     implementation(libs.ui.tooling.preview)
     implementation(libs.material3)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.vosk.android)
 
     implementation(libs.firebase.auth.ktx)
-    implementation(libs.play.services.auth)
     implementation(libs.androidx.navigation.compose)
-    implementation(libs.coil.compose)
-    implementation(libs.androidx.compose.material3.window.size.class1)
 
     testImplementation(libs.junit)
+    // Required: androidTestImplementation does not inherit the BOM constraints from implementation,
+    // so the versionless compose test artifacts above would fail to resolve without it.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
-    implementation(libs.okhttp)
-
 }
