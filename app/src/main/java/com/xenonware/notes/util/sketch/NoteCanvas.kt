@@ -87,9 +87,9 @@ fun NoteCanvas(
     canvasBorderColor: Color = Color.Unspecified,
     canvasBorderWidth: Dp = 2.dp,
     maxZoom: Float = 4f,
-    zoomSnapDetents: List<Float> = listOf(1f),
-    zoomSnapThreshold: Float = 0.06f,
     onZoomLevelChange: ((Float) -> Unit)? = null,
+    /** Bump this counter to reset the zoom and pan back to the initial 100% view. */
+    zoomResetSignal: Int = 0,
 ) {
     var debugString by remember { mutableStateOf("") }
 
@@ -253,6 +253,12 @@ fun NoteCanvas(
             onZoomLevelChange?.invoke(canvasScale)
         }
 
+        LaunchedEffect(zoomResetSignal) {
+            if (canvasSidePx <= 0f) return@LaunchedEffect
+            canvasScale = 1f.coerceIn(minCanvasScale, maxZoom)
+            panOffset = Offset.Zero
+        }
+
         fun toCanvasPosition(position: Offset): Offset =
             canvasCenter + (position - viewportCenter - panOffset) / canvasScale
 
@@ -394,15 +400,8 @@ fun NoteCanvas(
                                     } else {
                                         var newScale = canvasScale
                                         if (pointerCount >= 2 && lastSpread > 1f && spread > 1f) {
-                                            val rawScale = canvasScale * (spread / lastSpread)
-                                            newScale = snapZoomToDetents(
-                                                rawScale = rawScale,
-                                                currentScale = canvasScale,
-                                                detents = zoomSnapDetents,
-                                                threshold = zoomSnapThreshold,
-                                                min = minCanvasScale,
-                                                max = maxZoom
-                                            )
+                                            newScale = (canvasScale * (spread / lastSpread))
+                                                .coerceIn(minCanvasScale, maxZoom)
                                         }
                                         val movedPan = panOffset + (centroid - lastCentroid)
                                         val canvasAtFocus = canvasCenter +
@@ -729,32 +728,6 @@ fun NoteCanvas(
             }
         }
     }
-}
-
-internal fun snapZoomToDetents(
-    rawScale: Float,
-    currentScale: Float,
-    detents: List<Float>,
-    threshold: Float,
-    min: Float,
-    max: Float
-): Float {
-    val clamped = rawScale.coerceIn(min, max)
-    if (detents.isEmpty() || threshold <= 0f) return clamped
-
-    val restingDetent = detents.firstOrNull { abs(currentScale - it) <= 0.0001f }
-    val approachTolerance = threshold * currentScale
-    val releaseTolerance = approachTolerance * 1.5f
-
-    if (restingDetent != null) {
-        return if (abs(rawScale - restingDetent) > releaseTolerance) clamped else restingDetent
-    }
-
-    val nearest = detents.minByOrNull { detent -> abs(detent - clamped) } ?: return clamped
-    val isApproaching = abs(clamped - nearest) <= approachTolerance
-    val wasCrossed = nearest in minOf(currentScale, clamped)..maxOf(currentScale, clamped)
-
-    return if (isApproaching || wasCrossed) nearest else clamped
 }
 
 private fun clampPan(

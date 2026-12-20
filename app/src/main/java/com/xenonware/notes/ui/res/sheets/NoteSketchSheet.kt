@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -380,6 +381,8 @@ fun NoteSketchSheet(
             var isSideControlsCollapsed by rememberSaveable { mutableStateOf(false) }
             var zoomLevel by remember { mutableFloatStateOf(1f) }
             var isZoomIndicatorVisible by remember { mutableStateOf(false) }
+            // Bumping this asks the canvas to jump back to exactly 100%.
+            var zoomResetSignal by remember { mutableIntStateOf(0) }
 
             LaunchedEffect(zoomLevel) {
                 isZoomIndicatorVisible = true
@@ -401,6 +404,7 @@ fun NoteSketchSheet(
                 canvasBorderColor = colorScheme.outlineVariant,
                 canvasBorderWidth = 2.dp,
                 onZoomLevelChange = { zoomLevel = it },
+                zoomResetSignal = zoomResetSignal,
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = hazeState)
@@ -431,7 +435,8 @@ fun NoteSketchSheet(
                     zoomLevel = zoomLevel,
                     hazeState = hazeState,
                     hazeThinColor = hazeThinColor,
-                    containerColor = colorScheme.surfaceDim
+                    containerColor = colorScheme.surfaceDim,
+                    onClick = { zoomResetSignal++ }
                 )
             }
 
@@ -1033,6 +1038,7 @@ fun ZoomLevelBadge(
     hazeThinColor: Color,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val percentage = (zoomLevel * 100f).roundToInt()
     val pillShape = RoundedCornerShape(100f)
@@ -1046,6 +1052,7 @@ fun ZoomLevelBadge(
     Box(
         modifier = modifier
             .clip(pillShape)
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
             .background(containerColor.copy(alpha = 0.35f))
             .hazeBlur(
                 input = HazeInput.Backdrop(hazeState),
