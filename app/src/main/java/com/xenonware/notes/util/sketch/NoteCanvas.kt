@@ -8,12 +8,15 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,10 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -34,12 +39,16 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xenonware.notes.viewmodel.CurrentPathState
 import com.xenonware.notes.viewmodel.DrawingAction
@@ -55,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
@@ -73,7 +83,13 @@ fun NoteCanvas(
     drawColors: List<Color> = emptyList(),
     debugText: Boolean = false,
     debugPoints: Boolean = false,
-    interactable: Boolean = true
+    interactable: Boolean = true,
+    canvasBorderColor: Color = Color.Unspecified,
+    canvasBorderWidth: Dp = 2.dp,
+    maxZoom: Float = 4f,
+    zoomSnapDetents: List<Float> = listOf(1f),
+    zoomSnapThreshold: Float = 0.06f,
+    onZoomLevelChange: ((Float) -> Unit)? = null,
 ) {
     var debugString by remember { mutableStateOf("") }
 
@@ -88,15 +104,36 @@ fun NoteCanvas(
     var currentPathBakedSize by remember { mutableIntStateOf(0) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
+    // --- VIEW TRANSFORM STATE (pan / zoom) ---
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var canvasScale by remember { mutableFloatStateOf(1f) }
+    var minCanvasScale by remember { mutableFloatStateOf(1f) }
+
+    // --- GESTURE STATE ---
+    var isTransformGesture by remember { mutableStateOf(false) }
+    var transformBaseDirty by remember { mutableStateOf(true) }
+    var lastCentroid by remember { mutableStateOf(Offset.Zero) }
+    var lastSpread by remember { mutableFloatStateOf(0f) }
+    var isOneFingerPanning by remember { mutableStateOf(false) }
+    var lastPanPosition by remember { mutableStateOf(Offset.Zero) }
+    var suppressSingleTouchUntilRelease by remember { mutableStateOf(false) }
+    var isEraseGesture by remember { mutableStateOf(false) }
+    var isDrawGesture by remember { mutableStateOf(false) }
+    var drawGestureDistance by remember { mutableFloatStateOf(0f) }
+
+    var cursorPos by remember { mutableStateOf<Offset?>(null) }
+    val drawColorsState = remember { mutableStateOf(drawColors) }
+    SideEffect { drawColorsState.value = drawColors }
+
     val coroutineScope = rememberCoroutineScope()
     val view = LocalView.current
-    
+
     val textMeasurer = rememberTextMeasurer()
 
     // --- SHAPE SNAP STATE ---
     var holdJob by remember { mutableStateOf<Job?>(null) }
     var lastTouchPosition by remember { mutableStateOf(Offset.Zero) }
-    var isShapeSnapped by remember { mutableStateOf(false) } // Blocks drawing after snap
+    var isShapeSnapped by remember { mutableStateOf(false) }
 
 
     // 1. Handle Paths Updates (Drawing, Erasing, Undo, Load)
@@ -109,11 +146,11 @@ fun NoteCanvas(
         if (canvasSize == IntSize.Zero) return@LaunchedEffect
 
         val currentBitmap = cachedBitmap
-        val isAppend = paths.size == drawnPathsCount + 1 && 
-                       currentBitmap != null && 
-                       currentBitmap.width == canvasSize.width && 
+        val isAppend = paths.size == drawnPathsCount + 1 &&
+                       currentBitmap != null &&
+                       currentBitmap.width == canvasSize.width &&
                        currentBitmap.height == canvasSize.height
-                       
+
         if (isAppend) {
             val canvas = ComposeCanvas(currentBitmap)
             val paint = Paint().apply { isAntiAlias = true }
@@ -147,7 +184,6 @@ fun NoteCanvas(
             return@LaunchedEffect
         }
 
-        // If the path shrunk (replaced by shape), reset baking to redraw the clean shape
         if (currentPath.path.size < currentPathBakedSize) {
             currentPathBakedSize = 0
         }
@@ -177,7 +213,6 @@ fun NoteCanvas(
                 val paint = Paint().apply { isAntiAlias = true }
 
                 // 2. Draw ONLY the completed paths (the viewmodel paths).
-                // The messy stroke currently in 'currentPath' is NOT drawn here.
                 paths.forEach { pathData ->
                     drawPathToCanvas(canvas, paint, pathData.path, pathData.color, pathData.colorIndex, drawColors, pathData.isShape, pathData.fillColor, pathData.fillColorIndex)
                 }
@@ -192,20 +227,59 @@ fun NoteCanvas(
         }
     }
 
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        var cursorPos: Offset? by remember { mutableStateOf(null) }
-        val drawColorsState = remember { mutableStateOf(drawColors) }
-        SideEffect { drawColorsState.value = drawColors }
-        Spacer(
+    BoxWithConstraints(modifier = modifier) {
+        val viewportSize = Offset(
+            constraints.maxWidth.toFloat(),
+            constraints.maxHeight.toFloat()
+        )
+        val canvasSidePx = maxOf(viewportSize.x, viewportSize.y)
+        val canvasSideDp = with(LocalDensity.current) { canvasSidePx.toDp() }
+
+        val viewportCenter = Offset(viewportSize.x / 2f, viewportSize.y / 2f)
+        val canvasCenter = Offset(canvasSidePx / 2f, canvasSidePx / 2f)
+
+        val edgeMarginPx = with(LocalDensity.current) { 2.dp.toPx() }
+
+        LaunchedEffect(viewportSize.x, viewportSize.y) {
+            if (canvasSidePx <= 0f) return@LaunchedEffect
+            minCanvasScale = (minOf(viewportSize.x, viewportSize.y) / canvasSidePx).coerceAtMost(1f)
+            canvasScale = canvasScale.coerceIn(minCanvasScale, maxZoom)
+            panOffset = clampPan(
+                panOffset, canvasScale, canvasSidePx, viewportSize, edgeMargin = edgeMarginPx
+            )
+        }
+
+        LaunchedEffect(canvasScale) {
+            onZoomLevelChange?.invoke(canvasScale)
+        }
+
+        fun toCanvasPosition(position: Offset): Offset =
+            canvasCenter + (position - viewportCenter - panOffset) / canvasScale
+
+        fun isInsideCanvas(position: Offset): Boolean =
+            position.x >= 0f && position.y >= 0f &&
+                position.x <= canvasSidePx && position.y <= canvasSidePx
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .pointerInteropFilter { event ->
                     if (!interactable) return@pointerInteropFilter true
 
-                    val toolInt = event.getToolType(0)
+                    val actionMasked = event.actionMasked
+                    val pointerCount = event.pointerCount
+                    if (pointerCount <= 0) return@pointerInteropFilter false
+
+                    val stylusPointerIndex = (0 until pointerCount).firstOrNull { index ->
+                        val tool = event.getToolType(index)
+                        tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+                    }
+                    val stylusPointerAvailable = stylusPointerIndex != null
+                    val inputPointerIndex = stylusPointerIndex ?: 0
+                    val inputPressure = event.getPressure(inputPointerIndex)
+
+                    val toolInt = event.getToolType(inputPointerIndex)
                     val toolStr = when (toolInt) {
                         MotionEvent.TOOL_TYPE_UNKNOWN -> "UNKNOWN"
                         MotionEvent.TOOL_TYPE_FINGER -> "FINGER"
@@ -213,6 +287,39 @@ fun NoteCanvas(
                         MotionEvent.TOOL_TYPE_MOUSE -> "MOUSE"
                         MotionEvent.TOOL_TYPE_ERASER -> "ERASER"
                         else -> "OTHER"
+                    }
+
+                    val isStylusTool = toolInt == MotionEvent.TOOL_TYPE_STYLUS ||
+                        toolInt == MotionEvent.TOOL_TYPE_ERASER
+                    val isFingerTool = toolInt == MotionEvent.TOOL_TYPE_FINGER ||
+                        toolInt == MotionEvent.TOOL_TYPE_UNKNOWN
+
+                    val currentPos = Offset(event.getX(inputPointerIndex), event.getY(inputPointerIndex))
+                    val canvasPos = toCanvasPosition(currentPos)
+
+                    fun centroidOfPointers(): Offset {
+                        var sumX = 0f
+                        var sumY = 0f
+                        for (index in 0 until pointerCount) {
+                            sumX += event.getX(index)
+                            sumY += event.getY(index)
+                        }
+                        return Offset(sumX / pointerCount, sumY / pointerCount)
+                    }
+
+                    fun spreadOfPointers(): Float {
+                        if (pointerCount < 2) return 0f
+                        var total = 0f
+                        var pairs = 0
+                        for (i in 0 until pointerCount) {
+                            for (j in i + 1 until pointerCount) {
+                                val a = Offset(event.getX(i), event.getY(i))
+                                val b = Offset(event.getX(j), event.getY(j))
+                                total += (a - b).getDistance()
+                                pairs++
+                            }
+                        }
+                        return if (pairs == 0) 0f else total / pairs
                     }
 
                     if (debugText) {
@@ -232,38 +339,157 @@ fun NoteCanvas(
                         debugString = "" +
                             "Action: $actionStr (${event.action})\n" +
                             "X: ${String.format(Locale.US, "%.1f", event.x)}, Y: ${String.format(Locale.US, "%.1f", event.y)}\n" +
-                            "Pressure: ${String.format(Locale.US, "%.2f", event.pressure)}\n" +
+                            "Canvas X: ${String.format(Locale.US, "%.1f", canvasPos.x)}, Y: ${String.format(Locale.US, "%.1f", canvasPos.y)}\n" +
+                            "Pressure: ${String.format(Locale.US, "%.2f", inputPressure)}\n" +
                             "Tool: $toolStr ($toolInt)\n" +
                             "Button: $btnStr ($btnState)\n" +
-                            "Pointer Count: ${event.pointerCount}\n" +
+                            "Pointer Count: $pointerCount\n" +
                             "Size: ${String.format(Locale.US, "%.2f", event.size)}\n" +
                             "Orientation: ${String.format(Locale.US, "%.2f", event.orientation)}\n" +
+                            "Zoom: ${String.format(Locale.US, "%.2f", canvasScale)}\n" +
+                            "Pan: ${String.format(Locale.US, "%.0f", panOffset.x)}, ${String.format(Locale.US, "%.0f", panOffset.y)}\n" +
                             "Path Points: ${currentPath?.path?.size ?: 0}\n" +
                             "Snapped: $isShapeSnapped"
                     }
 
-                    val isDetectedToolEraser = event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER
-                    val isStylus = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
-                    val isFinger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-                    val isEraser = isDetectedToolEraser || isEraserMode
+                    // --- MULTI TOUCH: PAN + ZOOM (fingers only, a stylus always wins) ---
+                    if (!stylusPointerAvailable) {
+                        when (actionMasked) {
+                            MotionEvent.ACTION_POINTER_DOWN -> {
+                                when {
+                                    isDrawGesture -> {
+                                        onAction(PathEnd)
+                                        if (drawGestureDistance < 12f) {
+                                            onAction(DrawingAction.Undo)
+                                        }
+                                    }
+
+                                    isEraseGesture -> onAction(PathEnd)
+                                }
+                                holdJob?.cancel()
+                                fillJob?.cancel()
+                                isShapeSnapped = false
+                                cursorPos = null
+                                isDrawGesture = false
+                                drawGestureDistance = 0f
+                                isEraseGesture = false
+                                isOneFingerPanning = false
+                                isTransformGesture = true
+                                transformBaseDirty = true
+                                suppressSingleTouchUntilRelease = true
+                            }
+
+                            MotionEvent.ACTION_POINTER_UP -> {
+                                if (isTransformGesture) transformBaseDirty = true
+                            }
+
+                            MotionEvent.ACTION_MOVE -> {
+                                if (isTransformGesture) {
+                                    val centroid = centroidOfPointers()
+                                    val spread = spreadOfPointers()
+                                    if (transformBaseDirty) {
+                                        lastCentroid = centroid
+                                        lastSpread = spread
+                                        transformBaseDirty = false
+                                    } else {
+                                        var newScale = canvasScale
+                                        if (pointerCount >= 2 && lastSpread > 1f && spread > 1f) {
+                                            val rawScale = canvasScale * (spread / lastSpread)
+                                            newScale = snapZoomToDetents(
+                                                rawScale = rawScale,
+                                                currentScale = canvasScale,
+                                                detents = zoomSnapDetents,
+                                                threshold = zoomSnapThreshold,
+                                                min = minCanvasScale,
+                                                max = maxZoom
+                                            )
+                                        }
+                                        val movedPan = panOffset + (centroid - lastCentroid)
+                                        val canvasAtFocus = canvasCenter +
+                                            (centroid - viewportCenter - movedPan) / canvasScale
+                                        val anchoredPan = centroid - viewportCenter -
+                                            (canvasAtFocus - canvasCenter) * newScale
+                                        canvasScale = newScale
+                                        panOffset = clampPan(
+                                            anchoredPan, newScale, canvasSidePx, viewportSize,
+                                            edgeMargin = edgeMarginPx
+                                        )
+                                        lastCentroid = centroid
+                                        lastSpread = spread
+                                    }
+                                    return@pointerInteropFilter true
+                                }
+                            }
+
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                isTransformGesture = false
+                            }
+                        }
+                    }
+
+                    if (stylusPointerAvailable &&
+                        actionMasked == MotionEvent.ACTION_POINTER_UP &&
+                        event.actionIndex == stylusPointerIndex
+                    ) {
+                        if (isDrawGesture) {
+                            lastUpTime = System.currentTimeMillis()
+                            fillJob?.cancel()
+                            holdJob?.cancel()
+                            isShapeSnapped = false
+                            isDrawGesture = false
+                            drawGestureDistance = 0f
+                            onAction(PathEnd)
+                        }
+                        if (isEraseGesture) {
+                            onAction(PathEnd)
+                            isEraseGesture = false
+                        }
+                        cursorPos = null
+                        suppressSingleTouchUntilRelease = true
+                        return@pointerInteropFilter true
+                    }
+
+                    if (isTransformGesture) return@pointerInteropFilter true
+
+                    if (actionMasked == MotionEvent.ACTION_DOWN) {
+                        suppressSingleTouchUntilRelease = false
+                        isOneFingerPanning = false
+                        isEraseGesture = false
+                    }
+                    if (suppressSingleTouchUntilRelease) return@pointerInteropFilter true
+
+                    val isEraser = toolInt == MotionEvent.TOOL_TYPE_ERASER || isEraserMode
+                    val canDraw = isStylusTool || (isHandwritingMode && isFingerTool)
 
                     // --- ERASER INPUT ---
-                    if (isEraser) {
-                        when (event.action) {
-                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                                if (event.action == MotionEvent.ACTION_DOWN) {
+                    if (isEraser && canDraw) {
+                        when (actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                isEraseGesture = isInsideCanvas(canvasPos)
+                                if (isEraseGesture) {
                                     Log.d("NoteCanvasInput", "Input Tool: $toolStr")
+                                    onAction(Erase(canvasPos))
+                                    cursorPos = canvasPos
                                 }
-                                onAction(Erase(Offset(event.x, event.y)))
-                                cursorPos = Offset(event.x, event.y)
                             }
-                            MotionEvent.ACTION_UP -> {
-                                onAction(PathEnd)
+
+                            MotionEvent.ACTION_MOVE -> {
+                                if (isEraseGesture) {
+                                    onAction(Erase(canvasPos))
+                                    cursorPos = canvasPos
+                                }
+                            }
+
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                if (isEraseGesture) onAction(PathEnd)
+                                isEraseGesture = false
                                 cursorPos = null
                             }
-                            MotionEvent.ACTION_HOVER_MOVE -> {
-                                cursorPos = Offset(event.x, event.y)
+
+                            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                                cursorPos = canvasPos
                             }
+
                             MotionEvent.ACTION_HOVER_EXIT -> {
                                 cursorPos = null
                             }
@@ -271,39 +497,36 @@ fun NoteCanvas(
                         return@pointerInteropFilter true
                     }
 
-
                     // --- DRAWING INPUT ---
-                    val canDraw = isStylus || (isHandwritingMode && isFinger)
                     if (canDraw) {
-                        val currentPos = Offset(event.x, event.y)
-
-                        when (event.action) {
+                        when (actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
+                                if (!isInsideCanvas(canvasPos)) return@pointerInteropFilter true
+
                                 Log.d("NoteCanvasInput", "Input Tool: $toolStr")
+                                isDrawGesture = true
+                                drawGestureDistance = 0f
                                 val now = System.currentTimeMillis()
                                 if (now - lastUpTime < 300L) {
                                     isDoubleTapSequence = true
                                     fillJob = coroutineScope.launch {
                                         delay(500L.milliseconds)
-                                        // Double tap and hold triggered
                                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                         withContext(Dispatchers.Main) {
-                                            onAction(NewPathStart) // Cancel current drawing
-                                            
-                                            // Check if the previous path was just a dot/short tap
+                                            onAction(NewPathStart)
+
                                             val lastPath = paths.lastOrNull()
                                             if (lastPath != null) {
                                                 var pathLength = 0f
                                                 for (i in 1 until lastPath.path.size) {
                                                     pathLength += (lastPath.path[i].offset - lastPath.path[i-1].offset).getDistance()
                                                 }
-                                                // If the entire first tap was less than 50 pixels long, undo it
                                                 if (pathLength < 50f) {
                                                     onAction(DrawingAction.Undo)
                                                 }
                                             }
 
-                                            onAction(DrawingAction.FillShape(currentPos, currentToolState.color))
+                                            onAction(DrawingAction.FillShape(canvasPos, currentToolState.color))
                                         }
                                     }
                                 } else {
@@ -311,38 +534,34 @@ fun NoteCanvas(
                                 }
 
                                 cursorPos = null
-                                // Reset state
                                 isShapeSnapped = false
                                 holdJob?.cancel()
-                                lastTouchPosition = currentPos
+                                lastTouchPosition = canvasPos
 
                                 onAction(NewPathStart)
-                                onAction(Draw(currentPos, event.pressure))
+                                onAction(Draw(canvasPos, inputPressure))
                             }
 
                             MotionEvent.ACTION_MOVE -> {
-                                val dist = (currentPos - lastTouchPosition).getDistance()
+                                val dist = (canvasPos - lastTouchPosition).getDistance()
+                                drawGestureDistance += dist
                                 if (dist > 20f) {
                                     fillJob?.cancel()
                                 }
 
-                                // If snapped, we stop drawing to protect the perfect shape
                                 if (!isShapeSnapped) {
-                                    onAction(Draw(currentPos, event.pressure))
+                                    onAction(Draw(canvasPos, inputPressure))
                                 }
 
                                 // --- SNAP LOGIC ---
-                                // If moved > 20px, reset timer
                                 if (dist > 20f) {
-                                    lastTouchPosition = currentPos
+                                    lastTouchPosition = canvasPos
                                     holdJob?.cancel()
 
-                                    // Only restart timer if we haven't already snapped
                                     if (!isShapeSnapped) {
                                         holdJob = coroutineScope.launch {
-                                            delay(1000L.milliseconds) // Reduced to 1 Second
+                                            delay(1000L.milliseconds)
 
-                                            // Timer finished, analyze shape
                                             currentPath?.let { activePath ->
                                                 val shapePath = ShapeRecognizer.recognizeAndCreatePath(
                                                     points = activePath.path,
@@ -352,10 +571,8 @@ fun NoteCanvas(
                                                 if (shapePath != null) {
                                                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 
-                                                    // Stop further drawing events
                                                     isShapeSnapped = true
 
-                                                    // Replace the path
                                                     withContext(Dispatchers.Main) {
                                                         onAction(DrawingAction.SnapToShape(shapePath))
                                                     }
@@ -366,85 +583,195 @@ fun NoteCanvas(
                                 }
                             }
 
-                            MotionEvent.ACTION_UP -> {
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                                 lastUpTime = System.currentTimeMillis()
                                 fillJob?.cancel()
                                 holdJob?.cancel()
                                 isShapeSnapped = false
+                                isDrawGesture = false
+                                drawGestureDistance = 0f
                                 onAction(PathEnd)
                             }
 
-                            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_EXIT, MotionEvent.ACTION_HOVER_MOVE -> {
-                                cursorPos = if (event.action == MotionEvent.ACTION_HOVER_EXIT) null else currentPos
+                            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                                cursorPos = canvasPos
+                            }
+
+                            MotionEvent.ACTION_HOVER_EXIT -> {
+                                cursorPos = null
                             }
                         }
                         return@pointerInteropFilter true
                     }
+
+                    // --- ONE FINGER PAN (pen mode only: the finger does not draw) ---
+                    if (isFingerTool) {
+                        when (actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                isOneFingerPanning = true
+                                lastPanPosition = currentPos
+                            }
+
+                            MotionEvent.ACTION_MOVE -> {
+                                if (isOneFingerPanning) {
+                                    panOffset = clampPan(
+                                        panOffset + (currentPos - lastPanPosition),
+                                        canvasScale, canvasSidePx, viewportSize,
+                                        edgeMargin = edgeMarginPx
+                                    )
+                                    lastPanPosition = currentPos
+                                }
+                            }
+
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                isOneFingerPanning = false
+                            }
+                        }
+                        return@pointerInteropFilter true
+                    }
+
                     return@pointerInteropFilter true
                 }
-                .drawWithCache {
-                    val currentSize = IntSize(size.width.toInt(), size.height.toInt())
-                    if (canvasSize != currentSize) {
-                        canvasSize = currentSize
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .requiredSize(canvasSideDp)
+                    .graphicsLayer {
+                        scaleX = canvasScale
+                        scaleY = canvasScale
+                        translationX = panOffset.x
+                        translationY = panOffset.y
                     }
-
-                    if (cachedBitmap == null && size.width > 0 && size.height > 0) {
-                        cachedBitmap = ImageBitmap(size.width.toInt(), size.height.toInt())
-                    }
-
-                    val cellSizePx = 25.sp.roundToPx()
-                    val gridColor = Color.LightGray
-                    val xLines = (size.width / cellSizePx).toInt()
-                    val yLines = (size.height / cellSizePx).toInt()
-
-                    onDrawBehind {
-                        if (gridEnabled) {
-                            for (i in 0..xLines) {
-                                val x = i * cellSizePx.toFloat()
-                                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height))
+                    .drawWithContent {
+                        drawContent()
+                        if (canvasBorderColor != Color.Unspecified && canvasBorderWidth > 0.dp) {
+                            val strokeWidth = (canvasBorderWidth.toPx() / canvasScale)
+                                .coerceAtMost(minOf(size.width, size.height) / 2f)
+                            if (strokeWidth > 0f) {
+                                drawRect(
+                                    color = canvasBorderColor,
+                                    topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
+                                    size = Size(
+                                        size.width - strokeWidth,
+                                        size.height - strokeWidth
+                                    ),
+                                    style = Stroke(width = strokeWidth)
+                                )
                             }
-                            for (i in 0..yLines) {
-                                val y = i * cellSizePx.toFloat()
-                                drawLine(gridColor, Offset(0f, y), Offset(0f, size.height))
-                            }
-                        }
-
-                        cachedBitmap?.let {
-                            drawImage(image = it, topLeft = Offset.Zero)
-                        }
-
-                        currentPath?.let {
-                            val startIdx = (currentPathBakedSize - 1).coerceAtLeast(0)
-                            val liveSegment = if (startIdx < it.path.size) it.path.subList(startIdx, it.path.size) else emptyList()
-                            drawPathScope(liveSegment, it.color, it.colorIndex, drawColorsState.value, debugPoints, it.isShape, it.fillColor, it.fillColorIndex)
-                        }
-                        cursorPos?.let { drawCursor(it) }
-
-                        if (debugText && debugString.isNotEmpty()) {
-                            val textLayoutResult = textMeasurer.measure(
-                                text = debugString,
-                                style = TextStyle(fontSize = 14.sp)
-                            )
-                            val textWidth = textLayoutResult.size.width
-                            val textHeight = textLayoutResult.size.height
-                            val textOffset = Offset(
-                                x = (size.width - textWidth) / 2f,
-                                y = (size.height - textHeight) / 2f
-                            )
-
-                            // Draw inverted white text that forces maximum pixel contrast against whatever is beneath it.
-                            drawText(
-                                textMeasurer = textMeasurer,
-                                text = debugString,
-                                topLeft = textOffset,
-                                style = TextStyle(fontSize = 14.sp, color = Color.White),
-                                blendMode = BlendMode.Difference
-                            )
                         }
                     }
-                }
-        )
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val currentSize = IntSize(size.width.toInt(), size.height.toInt())
+                            if (canvasSize != currentSize) {
+                                canvasSize = currentSize
+                            }
+
+                            if (cachedBitmap == null && size.width > 0 && size.height > 0) {
+                                cachedBitmap = ImageBitmap(size.width.toInt(), size.height.toInt())
+                            }
+
+                            val cellSizePx = 25.sp.roundToPx()
+                            val gridColor = Color.LightGray
+                            val xLines = (size.width / cellSizePx).toInt()
+                            val yLines = (size.height / cellSizePx).toInt()
+
+                            onDrawBehind {
+                                if (gridEnabled) {
+                                    for (i in 0..xLines) {
+                                        val x = i * cellSizePx.toFloat()
+                                        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height))
+                                    }
+                                    for (i in 0..yLines) {
+                                        val y = i * cellSizePx.toFloat()
+                                        drawLine(gridColor, Offset(0f, y), Offset(0f, size.height))
+                                    }
+                                }
+
+                                cachedBitmap?.let {
+                                    drawImage(image = it, topLeft = Offset.Zero)
+                                }
+
+                                currentPath?.let {
+                                    val startIdx = (currentPathBakedSize - 1).coerceAtLeast(0)
+                                    val liveSegment = if (startIdx < it.path.size) it.path.subList(startIdx, it.path.size) else emptyList()
+                                    drawPathScope(liveSegment, it.color, it.colorIndex, drawColorsState.value, debugPoints, it.isShape, it.fillColor, it.fillColorIndex)
+                                }
+                                cursorPos?.let { drawCursor(it) }
+
+                                if (debugText && debugString.isNotEmpty()) {
+                                    val textLayoutResult = textMeasurer.measure(
+                                        text = debugString,
+                                        style = TextStyle(fontSize = 14.sp)
+                                    )
+                                    val textWidth = textLayoutResult.size.width
+                                    val textHeight = textLayoutResult.size.height
+                                    val textOffset = Offset(
+                                        x = (size.width - textWidth) / 2f,
+                                        y = (size.height - textHeight) / 2f
+                                    )
+
+                                    drawText(
+                                        textMeasurer = textMeasurer,
+                                        text = debugString,
+                                        topLeft = textOffset,
+                                        style = TextStyle(fontSize = 14.sp, color = Color.White),
+                                        blendMode = BlendMode.Difference
+                                    )
+                                }
+                            }
+                        }
+                )
+            }
+        }
     }
+}
+
+internal fun snapZoomToDetents(
+    rawScale: Float,
+    currentScale: Float,
+    detents: List<Float>,
+    threshold: Float,
+    min: Float,
+    max: Float
+): Float {
+    val clamped = rawScale.coerceIn(min, max)
+    if (detents.isEmpty() || threshold <= 0f) return clamped
+
+    val restingDetent = detents.firstOrNull { abs(currentScale - it) <= 0.0001f }
+    val approachTolerance = threshold * currentScale
+    val releaseTolerance = approachTolerance * 1.5f
+
+    if (restingDetent != null) {
+        return if (abs(rawScale - restingDetent) > releaseTolerance) clamped else restingDetent
+    }
+
+    val nearest = detents.minByOrNull { detent -> abs(detent - clamped) } ?: return clamped
+    val isApproaching = abs(clamped - nearest) <= approachTolerance
+    val wasCrossed = nearest in minOf(currentScale, clamped)..maxOf(currentScale, clamped)
+
+    return if (isApproaching || wasCrossed) nearest else clamped
+}
+
+private fun clampPan(
+    pan: Offset,
+    scale: Float,
+    canvasSide: Float,
+    viewport: Offset,
+    edgeMargin: Float = 0f
+): Offset {
+    if (canvasSide <= 0f) return Offset.Zero
+    val half = canvasSide * scale / 2f
+    val maxX = abs(half - viewport.x / 2f) + edgeMargin
+    val maxY = abs(half - viewport.y / 2f) + edgeMargin
+    return Offset(
+        pan.x.coerceIn(-maxX, maxX),
+        pan.y.coerceIn(-maxY, maxY)
+    )
 }
 
 // --- HELPER FUNCTIONS ---

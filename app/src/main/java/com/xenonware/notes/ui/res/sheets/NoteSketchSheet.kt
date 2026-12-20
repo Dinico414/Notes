@@ -58,11 +58,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme.colorScheme
+import androidx.compose.material3.MaterialTheme.typography
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,6 +112,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 
@@ -374,6 +378,14 @@ fun NoteSketchSheet(
 
         ) {
             var isSideControlsCollapsed by rememberSaveable { mutableStateOf(false) }
+            var zoomLevel by remember { mutableFloatStateOf(1f) }
+            var isZoomIndicatorVisible by remember { mutableStateOf(false) }
+
+            LaunchedEffect(zoomLevel) {
+                isZoomIndicatorVisible = true
+                delay(1000L.milliseconds)
+                isZoomIndicatorVisible = false
+            }
 
             NoteCanvas(
                 paths = pathState.value.paths,
@@ -386,6 +398,9 @@ fun NoteSketchSheet(
                 drawColors = themeDrawColors,
                 debugText = debugTextEnabled,
                 debugPoints = false,
+                canvasBorderColor = colorScheme.outlineVariant,
+                canvasBorderWidth = 2.dp,
+                onZoomLevelChange = { zoomLevel = it },
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(state = hazeState)
@@ -402,6 +417,22 @@ fun NoteSketchSheet(
                             onColorPickerDismiss()
                             onPenSizePickerDismiss()
                         })
+            }
+
+            AnimatedVisibility(
+                visible = isZoomIndicatorVisible,
+                enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 300)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = adaptivePaddingStart, top = animatedTopPadding + 56.dp + 8.dp)
+            ) {
+                ZoomLevelBadge(
+                    zoomLevel = zoomLevel,
+                    hazeState = hazeState,
+                    hazeThinColor = hazeThinColor,
+                    containerColor = colorScheme.surfaceDim
+                )
             }
 
             // Toolbar (top bar)
@@ -992,5 +1023,41 @@ fun PenSizePicker(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun ZoomLevelBadge(
+    zoomLevel: Float,
+    hazeState: HazeState,
+    hazeThinColor: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val percentage = (zoomLevel * 100f).roundToInt()
+    val pillShape = RoundedCornerShape(100f)
+
+    val baseStyle = typography.labelMedium
+    val scaledTextStyle = baseStyle.copy(
+        fontSize = baseStyle.fontSize * 1.5f,
+        lineHeight = baseStyle.lineHeight * 1.5f
+    )
+
+    Box(
+        modifier = modifier
+            .clip(pillShape)
+            .background(containerColor.copy(alpha = 0.35f))
+            .hazeBlur(
+                input = HazeInput.Backdrop(hazeState),
+                style = HazeMaterials.ultraThin(hazeThinColor)
+            )
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "$percentage%",
+            style = scaledTextStyle,
+            color = colorScheme.onSurface
+        )
     }
 }
