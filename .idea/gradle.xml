@@ -13,6 +13,13 @@
                   <project path="$PROJECT_DIR$/../TodoListCompose/app" />
                 </projects>
               </build>
+              <build path="D:/Dokumente/GitHub/Xenon-Commons" name="Xenon-Commons">
+                <projects>
+                  <project path="D:/Dokumente/GitHub/Xenon-Commons" />
+                  <project path="D:/Dokumente/GitHub/Xenon-Commons/app" />
+                  <project path="D:/Dokumente/GitHub/Xenon-Commons/app/mylibrary" />
+                </projects>
+              </build>
             </builds>
           </compositeBuild>
         </compositeConfiguration>
@@ -24,6 +31,9 @@
             <option value="$PROJECT_DIR$/app" />
             <option value="$PROJECT_DIR$/../TodoListCompose" />
             <option value="$PROJECT_DIR$/../TodoListCompose/app" />
+            <option value="D:/Dokumente/GitHub/Xenon-Commons" />
+            <option value="D:/Dokumente/GitHub/Xenon-Commons/app" />
+            <option value="D:/Dokumente/GitHub/Xenon-Commons/app/mylibrary" />
           </set>
         </option>
       </GradleProjectSettings>

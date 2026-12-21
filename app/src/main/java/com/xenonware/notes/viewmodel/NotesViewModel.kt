@@ -87,6 +87,8 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     private var notesListenerRegistration: ListenerRegistration? = null
     private var labelsListenerRegistration: ListenerRegistration? = null
 
+    private val pendingLabelDeletions = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     fun isNoteBeingSynced(noteId: Int) = syncingNoteIds.contains(noteId)
 
     private var recentlyDeletedItem: NotesItems? = null
@@ -478,14 +480,44 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 if (error != null || snapshot == null) return@addSnapshotListener
 
                 val cloudLabels = snapshot.documents
-                    .mapNotNull { it.toObject(Label::class.java) }
+                    .mapNotNull { doc ->
+                        try {
+                            doc.toObject(Label::class.java)
+                        } catch (e: Exception) {
+                            Log.e("NotesSync", "Failed to read label ${doc.id}", e)
+                            null
+                        }
+                    }
+                    .filter { it.id.isNotBlank() && !pendingLabelDeletions.contains(it.id) }
                     .sortedBy { it.text.lowercase() }
 
                 if (cloudLabels != _labels.value) {
                     _labels.value = cloudLabels
                     saveLabels()
+                    pruneMissingLabelsFromNotes(cloudLabels.map { it.id }.toSet())
                 }
             }
+    }
+    private fun pruneMissingLabelsFromNotes(knownLabelIds: Set<String>) {
+        var changed = false
+        val pruned = _allNotesItems.map { note ->
+            if (note.labels.isEmpty()) {
+                note
+            } else {
+                val filtered = note.labels.filter { it in knownLabelIds }
+                if (filtered.size != note.labels.size) {
+                    changed = true
+                    note.copy(labels = filtered)
+                } else {
+                    note
+                }
+            }
+        }
+        if (!changed) return
+        _allNotesItems.clear()
+        _allNotesItems.addAll(pruned)
+        saveAllNotes()
+        applySortingAndFiltering()
     }
 
     fun showTextCard() { _showTextCard.value = true }
@@ -501,11 +533,24 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     fun syncLabelsToCloud() {
         val uid = auth.currentUser?.uid ?: return
         viewModelScope.launch {
-            _labels.value.forEach { label ->
-                try {
-                    firestore.collection("notes").document(uid).collection("labels")
-                        .document(label.id).set(label).await()
-                } catch (_: Exception) { }
+            try {
+                val cloudSnapshot = firestore.collection("notes")
+                    .document(uid).collection("labels").get().await()
+                val cloudLabelIds = cloudSnapshot.documents.map { it.id }.toSet()
+
+                val toUpload = _labels.value.filter {
+                    it.id.isNotBlank() &&
+                        it.id !in cloudLabelIds &&
+                        !pendingLabelDeletions.contains(it.id)
+                }
+                if (toUpload.isEmpty()) return@launch
+
+                val batch = firestore.batch()
+                val labelsRef = firestore.collection("notes").document(uid).collection("labels")
+                toUpload.forEach { label -> batch.set(labelsRef.document(label.id), label) }
+                batch.commit().await()
+            } catch (e: Exception) {
+                Log.e("NotesSync", "Failed to upload local labels", e)
             }
         }
     }
@@ -539,21 +584,6 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        uploadLocalLabelsIfNeeded(uid)
-
-        viewModelScope.launch {
-            try {
-                val cloudSnapshot = firestore.collection("notes")
-                    .document(uid).collection("labels").get().await()
-                val cloudLabelIds = cloudSnapshot.documents.map { it.id }.toSet()
-                val localLabelIds = _labels.value.map { it.id }.toSet()
-                val orphaned = cloudLabelIds - localLabelIds
-                orphaned.forEach { id ->
-                    firestore.collection("notes").document(uid).collection("labels")
-                        .document(id).delete().await()
-                }
-            } catch (_: Exception) { }
-        }
     }
 
     fun onSignedOut() {
@@ -568,24 +598,6 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             _allNotesItems.addAll(localNotes)
             saveAllNotes()
             applySortingAndFiltering()
-        }
-    }
-
-    private fun uploadLocalLabelsIfNeeded(userId: String) {
-        if (_labels.value.isEmpty()) return
-        viewModelScope.launch {
-            try {
-                val snapshot = firestore.collection("notes").document(userId)
-                    .collection("labels").get().await()
-                val cloudLabelIds = snapshot.documents.mapNotNull { it.id }.toSet()
-                val localLabelsToUpload = _labels.value.filter { it.id !in cloudLabelIds }
-                if (localLabelsToUpload.isNotEmpty()) {
-                    localLabelsToUpload.forEach { label ->
-                        firestore.collection("notes").document(userId).collection("labels")
-                            .document(label.id).set(label).await()
-                    }
-                }
-            } catch (_: Exception) { }
         }
     }
 
@@ -825,7 +837,11 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addLabel(labelText: String) {
         if (labelText.isBlank()) return
-        val newLabel = Label(id = UUID.randomUUID().toString(), text = labelText.trim())
+        val newLabel = Label(
+            id = UUID.randomUUID().toString(),
+            text = labelText.trim(),
+            createdAt = System.currentTimeMillis()
+        )
         _labels.value = (_labels.value + newLabel).sortedBy { it.text.lowercase() }
         saveLabels()
         auth.currentUser?.let {
@@ -833,16 +849,24 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     firestore.collection("notes").document(it.uid).collection("labels")
                         .document(newLabel.id).set(newLabel).await()
-                } catch (_: Exception) { }
+                } catch (e: Exception) {
+                    Log.e("NotesSync", "Failed to create label ${newLabel.id}", e)
+                }
             }
         }
     }
 
     fun removeLabel(labelId: String) {
+        pendingLabelDeletions.add(labelId)
+        val notesToPersist = mutableListOf<NotesItems>()
         val updatedNotes = _allNotesItems.map { note ->
-            if (note.labels.contains(labelId))
-                note.copy(labels = note.labels.filter { it != labelId })
-            else note
+            if (note.labels.contains(labelId)) {
+                val cleaned = note.copy(labels = note.labels.filter { it != labelId })
+                notesToPersist.add(cleaned)
+                cleaned
+            } else {
+                note
+            }
         }
         _allNotesItems.clear()
         _allNotesItems.addAll(updatedNotes)
@@ -855,12 +879,27 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
 
         applySortingAndFiltering()
 
-        auth.currentUser?.let {
+        auth.currentUser?.let { user ->
+            val uid = user.uid
             viewModelScope.launch {
                 try {
-                    firestore.collection("notes").document(it.uid)
+                    firestore.collection("notes").document(uid)
                         .collection("labels").document(labelId).delete().await()
-                } catch (_: Exception) { }
+                } catch (e: Exception) {
+                    Log.e("NotesSync", "Failed to delete label $labelId", e)
+                } finally {
+                    pendingLabelDeletions.remove(labelId)
+                }
+
+                notesToPersist.forEach { note ->
+                    if (note.isOffline) return@forEach
+                    try {
+                        firestore.collection("notes").document(uid).collection("user_notes")
+                            .document(note.id.toString()).set(note).await()
+                    } catch (e: Exception) {
+                        Log.e("NotesSync", "Failed to push note ${note.id} after label delete", e)
+                    }
+                }
             }
         }
     }
